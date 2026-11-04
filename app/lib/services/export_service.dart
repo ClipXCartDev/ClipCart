@@ -95,13 +95,31 @@ class ExportService {
         '-c:v', 'h264_mediacodec', '-b:v', '200k', '-pix_fmt', 'yuv420p', probe,
       ], (_) => done.complete());
       await _until(done);  // a stop during the probe must not hang either
-      final ok = !_cancelRequested && ReturnCode.isSuccess(await session.getReturnCode());
+      final ok = !_cancelRequested &&
+          ReturnCode.isSuccess(await session.getReturnCode()) &&
+          await _videoSeconds(probe) != null;
       try { File(probe).deleteSync(); } catch (_) {}
       _hwEncode = ok;
     } catch (_) {
       _hwEncode = false;
     }
     return _hwEncode!;
+  }
+
+  /// Seconds of video in [path], or null when it holds no video stream at all.
+  ///
+  /// An encoder can exit cleanly having written no picture: MediaCodec on the
+  /// emulator drops every frame and still returns 0, leaving a few kilobytes
+  /// of audio that was then saved to the gallery as a finished video.
+  static Future<double?> _videoSeconds(String path) async {
+    try {
+      final info = (await FFprobeKit.getMediaInformation(path)).getMediaInformation();
+      final hasVideo = (info?.getStreams() ?? const []).any((st) => st.getType() == 'video');
+      if (!hasVideo) return null;
+      return double.tryParse(info?.getDuration() ?? '') ?? 0;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The encoder's own last words, to the log where they are diagnosable.
@@ -276,8 +294,13 @@ class ExportService {
       final ii = o['ii'] as int;
       final kind = o['kind'] as String;
       if (kind == 'logo') {
-        // width fraction scaled up under a crop so on-screen size matches preview
-        fc.write("[$ii:v][$cur]scale2ref=w='main_w*${_f(0.18 * p.logoScale * cropScaleW)}':h=-1[lg$k][bgl$k];");
+        // Sized against the frame through `scale`'s reference input (rw), not
+        // scale2ref: FFmpeg 7+ reads scale2ref's main_w as the MARK's width and
+        // gives it the frame's shape, so every mark came out a quarter of the
+        // size the editor showed, and squashed. The reference input consumes
+        // its frames, hence the split.
+        fc.write("[$cur]split[bgl$k][ref$k];");
+        fc.write("[$ii:v][ref$k]scale=w='rw*${_f(0.18 * p.logoScale * cropScaleW)}':h=-1[lg$k];");
         fc.write('[lg$k]rotate=${_f(p.logoRotation, 4)}:fillcolor=0x00000000:ow=hypot(iw\\,ih):oh=hypot(iw\\,ih)[lgr$k];');
         fc.write("[bgl$k][lgr$k]overlay=x='main_w*${_f(cropDx(p.logoDx))}-overlay_w/2':y='main_h*${_f(cropDy(p.logoDy))}-overlay_h/2'[o$k];");
       } else if (kind == 'sticker') {
@@ -287,8 +310,9 @@ class ExportService {
         // on a 10s clip) can't create a multi-thousand-second fade/loop.
         final rawEnd = (s.end >= 9998 ? p.outEnd : s.end);
         final en = (rawEnd.clamp(0.0, p.outEnd) - off).clamp(st, double.infinity).toDouble();
-        // scale to fraction of frame width (against a reference of the current bg)
-        fc.write("[$ii:v][$cur]scale2ref=w='main_w*${_f(s.baseWidthFrac * s.scale * cropScaleW)}':h=-1[sg$k][bgs$k];");
+        // scale to fraction of frame width, as the mark above does
+        fc.write("[$cur]split[bgs$k][refs$k];");
+        fc.write("[$ii:v][refs$k]scale=w='rw*${_f(s.baseWidthFrac * s.scale * cropScaleW)}':h=-1[sg$k];");
         String lbl = 'sg$k';
         final fade = _fadeChain(_animFadeIn(s.anim, s.fadeIn), s.fadeOut, st, en, 'sg$k', 'sf$k');
         if (fade != null) { fc.write(fade); lbl = 'sf$k'; }
@@ -384,7 +408,17 @@ class ExportService {
         try { File(output).deleteSync(); } catch (_) {}
         throw const ExportCancelled();
       }
-      if (ReturnCode.isSuccess(rc)) return null;
+      if (ReturnCode.isSuccess(rc)) {
+        // A clean exit is not proof of a picture (see _videoSeconds). Half the
+        // length is the bar rather than all of it: -shortest legitimately ends
+        // early when a clip's own audio does.
+        final got = await _videoSeconds(output);
+        if (got != null && got >= p.outDuration * 0.5) return null;
+        return 'rc=$rc, but the file holds '
+            '${got == null ? 'no video' : '${got.toStringAsFixed(2)}s of video'} '
+            'of ${p.outDuration.toStringAsFixed(2)}s\n'
+            '${await session.getAllLogsAsString() ?? ''}';
+      }
       // the graph that failed, in one piece — reconstructing it from the
       // project afterwards is guesswork, and guesswork is what cost the time
       debugPrint('[export] args: ${[...parts, ...encoder(hw), ...common, output].join(' ')}');

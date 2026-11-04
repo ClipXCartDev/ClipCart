@@ -59,6 +59,11 @@ class EditorScreen extends StatefulWidget {
   final String? authorFile;
   final Map<String, dynamic>? authorInitial; // re-open a previously designed set
 
+  /// Where the popped layer set says whether the mark is still on it — the
+  /// author can delete it while laying out. The form removes the key before
+  /// anything is sent: it is a path on this device.
+  static const authorMarkPathKey = 'authorMarkPath';
+
   bool get isAuthoring => authorFile != null;
 
   @override
@@ -297,7 +302,8 @@ class _EditorScreenState extends State<EditorScreen> {
             await _applyCreatorOverlays(widget.clip!.overlays!);
           }
           _projectId = stableId; // all saves target the one stable file for this clip
-          await _saveProject();  // persist under the stable id before pruning
+          // persist under the stable id before pruning
+          if (await _saveProject()) _lastSaved = DateTime.now();
           // collapse older duplicate drafts for this clip
           for (final p in existing) {
             if (p.id != stableId) { try { await store.delete(p.id); } catch (_) {} }
@@ -428,6 +434,10 @@ class _EditorScreenState extends State<EditorScreen> {
       'trimStart': 0.0, 'logoDx': 0.85, 'logoDy': 0.10, 'logoScale': 1.0,
       'logoRotation': 0.0, 'aspect': 0, 'subs': <dynamic>[],
       ...data,
+      // The ClipCart mark follows the plan of whoever is editing, not the
+      // author's: clips laid out in the app carried the creator's setting,
+      // which put the mark back on for every subscriber who opened one.
+      'watermarkOn': p.watermarkOn,
     };
     try {
       p.restore(merged);
@@ -537,6 +547,16 @@ class _EditorScreenState extends State<EditorScreen> {
     return true;
   }
 
+  /// Back, from the arrow or the system. Laying out a clip keeps no draft, so
+  /// there leaving hands the layers back exactly as Save layers does.
+  Future<void> _leave() async {
+    if (widget.isAuthoring && _project != null && _hasEdits) {
+      _saveAuthorLayers();
+      return;
+    }
+    if (await _confirmDiscard() && mounted) Navigator.of(context).pop();
+  }
+
   /// Debounced autosave — every meaningful edit reschedules a quiet write to the
   /// draft store ~1.2s later. No spinner, no button.
   void _scheduleAutosave() {
@@ -551,6 +571,8 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Human "Saved just now / Xm ago" label for the top bar.
   String get _savedLabel {
+    // Laying out a clip's layers keeps no draft — Save layers is the save.
+    if (widget.isAuthoring) return '';
     final t = _lastSaved;
     if (_saving) return 'Saving…';
     if (t == null) return _hasEdits ? 'Saving…' : '';
@@ -819,6 +841,9 @@ class _EditorScreenState extends State<EditorScreen> {
         _deselect();
       }
     });
+    // Typing changes the text without a snapshot, so nothing else would save
+    // the new wording until the editor is closed.
+    _scheduleAutosave();
   }
 
   /// CapCut-style font picker: live "Aa" chips (bundled + uploaded) + import.
@@ -2083,9 +2108,11 @@ class _EditorScreenState extends State<EditorScreen> {
     // frame they were laid out on — record it so the customer's copy can be
     // rescaled to their own frame instead of coming out too big or too small.
     snap['authoredShort'] = _project!.authoredShort;
-    for (final key in ['logoPath', 'trimStart', 'trimEnd']) {
+    for (final key in ['logoPath', 'trimStart', 'trimEnd', 'watermarkOn']) {
       snap.remove(key);
     }
+    final mark = _project!.logoPath;
+    if (mark != null) snap[EditorScreen.authorMarkPathKey] = mark;
     for (final list in ['subs', 'stk']) {
       final items = snap[list];
       if (items is List) {
@@ -3240,7 +3267,7 @@ class _EditorScreenState extends State<EditorScreen> {
         // leaves the editor when nothing is open — the standard editor expectation.
         if (_typing) { _doneTyping(); return; }
         if (_selected != null) { setState(_deselect); return; }
-        if (await _confirmDiscard() && mounted) Navigator.of(context).pop();
+        await _leave();
       },
       child: Scaffold(
       backgroundColor: _kBg,
@@ -3251,7 +3278,7 @@ class _EditorScreenState extends State<EditorScreen> {
         titleSpacing: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-          onPressed: () async { if (await _confirmDiscard() && mounted) Navigator.of(context).pop(); },
+          onPressed: _leave,
         ),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(widget.title ?? 'Editor', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppColors.ink)),

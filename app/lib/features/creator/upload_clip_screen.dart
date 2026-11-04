@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme.dart';
 import '../../services/creator_service.dart';
 import '../../widgets/primary_button.dart';
+import '../editor/editor_screen.dart';
 
 // What a customer can change about this clip. 'logo' and 'username' were two
 // labels for the page's one name, matching two editor tools that are now one,
@@ -43,6 +44,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   double _baseDuration = 0;  // read from the picked file, for fitting captions
   String? _markKey;          // the creator's mark, as a storage key
   String? _markName;
+  String? _markLocalPath;    // the same mark on this device, to place it on the footage
   int _srtCount = 0;         // captions brought in from a subtitle file
   bool _importing = false;
 
@@ -172,6 +174,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       setState(() {
         _markKey = key;
         _markName = file.name;
+        _markLocalPath = file.path;
       });
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -193,13 +196,28 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   Future<void> _designLayers() async {
     final path = _baseLocalPath;
     if (path == null) return;
+    // The mark goes in with the layers. Without it the author was told to
+    // place a mark the editor had never been given.
+    final initial = _overlays == null && _markLocalPath == null
+        ? null
+        : {...?_overlays, if (_markLocalPath != null) 'logoPath': _markLocalPath};
     final result = await context.push<Object?>('/editor', extra: {
       'authorFile': path,
-      'authorInitial': _overlays,
+      'authorInitial': initial,
       'title': _title.text.trim().isEmpty ? 'Design layers' : _title.text.trim(),
     });
     if (result is Map<String, dynamic> && mounted) {
-      setState(() => _overlays = result);
+      final markKept = result.remove(EditorScreen.authorMarkPathKey) != null;
+      setState(() {
+        _overlays = result;
+        // A mark deleted while laying out must not go out on every
+        // customer's copy anyway.
+        if (!markKept) {
+          _markKey = null;
+          _markName = null;
+          _markLocalPath = null;
+        }
+      });
       final n = (result['subs'] as List?)?.length ?? 0;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n layer${n == 1 ? '' : 's'} attached to this clip')));
     }
@@ -323,9 +341,35 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     );
   }
 
+  /// Uploads and layout that Back would throw away. The base clip alone can
+  /// take minutes on a phone connection.
+  bool get _hasWork => _baseKey != null || _markKey != null || _overlays != null;
+
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this upload?', style: TextStyle(fontWeight: FontWeight.w600)),
+        content: const Text('The clip, subtitles, mark and layers added here will be lost.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard', style: TextStyle(color: AppColors.errText, fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+    if (leave == true && mounted) context.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: !_hasWork,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: Scaffold(
       appBar: AppBar(title: const Text('Upload clip', style: TextStyle(fontWeight: FontWeight.w600))),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -445,6 +489,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
           const SizedBox(height: 20),
           PrimaryButton(label: 'Submit for review', icon: Icons.send, loading: _busy, onPressed: _busy ? null : _submit),
         ],
+      ),
       ),
     );
   }
