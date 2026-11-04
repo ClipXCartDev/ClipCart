@@ -1,0 +1,33 @@
+# A local copy of production for testing the app end to end: the same api and
+# worker images, local storage instead of R2, its own database and port. The
+# client's install and the live server are never touched. Start it with up.sh.
+name: clipcart-qa
+services:
+  db:
+    image: postgres:16-alpine
+    env_file: .env
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipcart"]
+      interval: 3s
+      retries: 20
+  api:
+    build: { context: ../../backend, target: base }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://clipcart:${POSTGRES_PASSWORD}@db:5432/clipcart
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["127.0.0.1:8099:8000"]
+    volumes: [clip_storage:/app/storage]
+  # Without the worker a creator's upload never gets a preview, and approval
+  # refuses a clip whose media is not ready.
+  worker:
+    build: { context: ../../backend, target: worker }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://clipcart:${POSTGRES_PASSWORD}@db:5432/clipcart
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [clip_storage:/app/storage]
+volumes:
+  pgdata:
+  clip_storage:

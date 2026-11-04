@@ -1,6 +1,16 @@
 # ops
 
-Everything needed to stand the server back up from nothing.
+Everything needed to stand the server back up from nothing, and to test the
+whole product locally without touching it.
+
+## qa/ - production's stack on this machine
+
+    bash qa/up.sh
+
+Postgres, the api and the derive worker, built from this repo, with local
+storage and throwaway secrets, on `127.0.0.1:8099`. Seeds admin, editor and
+customer accounts. `up.sh` carries the matching QA app build command; the QA
+build installs beside the real app, so nobody's session is disturbed.
 
 These scripts have now been lost twice - once with the old VPS's `/opt/restore`,
 once when a scratchpad was cleaned - so they live in the repo. Nothing here

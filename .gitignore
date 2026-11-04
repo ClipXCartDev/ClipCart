@@ -46,7 +46,7 @@ downloads/*.apk
 # Local working folders — never part of a release
 design/
 design-preview/
-qa/
+/qa/
 ops/server/known_hosts
 
 # scratch from ops/check_web.sh
