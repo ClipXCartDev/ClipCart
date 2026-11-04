@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.1.1",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.1.1.apk",
-  "update_notes": "Scrubbing shows the picture, captions share a track, and the app updates itself.",
-  "min_version": "3.1.1",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.1.1-arm32.apk"
+  "latest_version": "3.1.2",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.1.2.apk",
+  "update_notes": "Your mark exports at the size you placed it, paid exports stay unwatermarked, and a failed export says so.",
+  "min_version": "3.1.2",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.1.2-arm32.apk"
 }
