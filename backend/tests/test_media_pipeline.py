@@ -125,3 +125,50 @@ def test_the_catalogue_hides_an_approved_clip_that_lost_its_media(client, db):
     db.commit()
     items = client.get(API + "/clips?limit=60").json()["items"]
     assert not any(c["id"] == str(clip.id) for c in items)
+
+
+# ---- publishing without review, while that is switched on ------------------
+
+def test_auto_approve_publishes_a_clip_once_its_media_is_ready(client, db, monkeypatch):
+    from app.core.config import settings
+    from app.services.review import auto_publish
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE_UPLOADS", True)
+    editor = _make_user(client, db, "e-auto@x.com", Role.editor)
+    clip = _uploaded_clip(client, db, editor)
+
+    # skipping review does not skip the media rule: nothing to show yet
+    assert auto_publish(clip) is False
+    assert clip.status == ClipStatus.pending
+
+    clip.media_status = "ready"
+    assert auto_publish(clip) is True
+    db.commit()
+    db.refresh(clip)
+    assert clip.status == ClipStatus.approved and clip.published_at is not None
+    items = client.get(API + "/clips?limit=60").json()["items"]
+    assert any(c["id"] == str(clip.id) for c in items)
+
+
+def test_without_auto_approve_a_ready_clip_still_waits_for_an_admin(client, db, monkeypatch):
+    from app.core.config import settings
+    from app.services.review import auto_publish
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE_UPLOADS", False)
+    editor = _make_user(client, db, "e-manual@x.com", Role.editor)
+    clip = _uploaded_clip(client, db, editor, media_status="ready")
+    assert auto_publish(clip) is False
+    assert clip.status == ClipStatus.pending
+
+
+def test_auto_approve_leaves_a_rejected_clip_alone(client, db, monkeypatch):
+    from app.core.config import settings
+    from app.services.review import auto_publish
+
+    monkeypatch.setattr(settings, "AUTO_APPROVE_UPLOADS", True)
+    editor = _make_user(client, db, "e-rej@x.com", Role.editor)
+    clip = _uploaded_clip(client, db, editor, media_status="ready")
+    clip.status = ClipStatus.rejected
+    db.commit()
+    assert auto_publish(clip) is False
+    assert clip.status == ClipStatus.rejected

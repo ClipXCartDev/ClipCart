@@ -15,6 +15,7 @@ from app.schemas.catalog import ClipCreate, ClipOut, ClipUpdate, UploadUrlIn
 from app.schemas.payout import EarningsOut, PayoutCreate, PayoutOut
 from app.services.catalog import clip_to_out, slugify
 from app.services.payouts import compute_earnings
+from app.services.review import auto_publish
 from app.services.subtitles import SubtitleError
 from app.services.subtitles import parse as parse_subtitles
 from app.services.storage import storage
@@ -215,6 +216,8 @@ def submit_clip(clip_id: uuid.UUID, user: User = Depends(editor_or_admin), db: S
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Only clips needing changes can be resubmitted")
     clip.status = ClipStatus.pending
     clip.review_note = None
+    # its media is usually made already, so the worker will not come back to it
+    auto_publish(clip)
     db.commit()
     db.refresh(clip)
     return clip_to_out(clip)

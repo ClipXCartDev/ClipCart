@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # Editor payouts (decisions §11.4) — rate per download (business placeholder).
     PAYOUT_RATE_PER_DOWNLOAD: float = 0.02
 
+    # Publish a creator's upload as soon as its preview exists, with no admin
+    # review. Off unless the environment turns it on: it is there so a demo can
+    # run end to end without somebody approving every clip by hand.
+    AUTO_APPROVE_UPLOADS: bool = False
+
     # Storage — clip/video assets. "local" (dev/tests) or "r2" (Cloudflare R2).
     STORAGE_PROVIDER: str = "local"
     STORAGE_DIR: str = "./storage"

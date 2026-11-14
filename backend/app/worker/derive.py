@@ -32,6 +32,7 @@ from sqlalchemy import select, text
 
 from app.db.session import SessionLocal
 from app.models import Clip
+from app.services.review import auto_publish
 from app.services.storage import storage
 
 log = logging.getLogger("derive")
@@ -184,6 +185,8 @@ def derive(clip: Clip, db) -> None:
             clip.aspect_ratio = label
         clip.media_status = "ready"
         clip.media_error = None
+        if auto_publish(clip):
+            log.info("clip %s published without review (AUTO_APPROVE_UPLOADS)", clip.id)
         db.commit()
         log.info("clip %s ready: %ss %sx%s", clip.id, clip.duration_sec,
                  meta["width"], meta["height"])
