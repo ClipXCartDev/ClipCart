@@ -50,7 +50,7 @@ def bind_device(db: Session, user: User, info: DeviceInfo | None, ip: str | None
         return str(existing.id)
 
     active = db.scalars(select(Device).where(Device.user_id == user.id)).all()
-    if len(active) >= settings.MAX_DEVICES:
+    if len(active) >= settings.MAX_DEVICES and not settings.device_limit_exempt(user.email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={

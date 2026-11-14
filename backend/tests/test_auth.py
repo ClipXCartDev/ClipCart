@@ -58,6 +58,29 @@ def test_device_binding_limit(client):
     assert len(r3.json()["detail"]["devices"]) == 2
 
 
+def test_exempt_account_is_not_held_to_the_device_limit(client, monkeypatch):
+    """A shared demo account is signed in on every phone a demo passes through."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "DEVICE_LIMIT_EXEMPT_EMAILS", " Demo@X.com , other@x.com")
+    _register(client, email="demo@x.com", device_id="dev-1")
+    for d in ("dev-2", "dev-3", "dev-4"):
+        r = client.post(
+            "/api/v1/auth/login",
+            json={"email": "demo@x.com", "password": "supersecret1", "device": {"device_id": d}},
+        )
+        assert r.status_code == 200, r.text
+
+    # everybody else keeps the limit
+    _register(client, email="b@x.com", device_id="dev-1")
+    for d, code in (("dev-2", 200), ("dev-3", 409)):
+        r = client.post(
+            "/api/v1/auth/login",
+            json={"email": "b@x.com", "password": "supersecret1", "device": {"device_id": d}},
+        )
+        assert r.status_code == code
+
+
 def test_refresh_rotates(client):
     tokens = _register(client).json()["tokens"]
     r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})

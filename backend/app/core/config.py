@@ -19,6 +19,13 @@ class Settings(BaseSettings):
 
     # Device binding (decisions §7.1)
     MAX_DEVICES: int = 2
+    # Comma-separated emails that MAX_DEVICES does not apply to: shared demo
+    # and test accounts, signed in on every phone a demo passes through.
+    DEVICE_LIMIT_EXEMPT_EMAILS: str = ""
+
+    def device_limit_exempt(self, email: str) -> bool:
+        exempt = {e.strip().lower() for e in self.DEVICE_LIMIT_EXEMPT_EMAILS.split(",") if e.strip()}
+        return email.strip().lower() in exempt
 
     # Google Sign-In
     GOOGLE_CLIENT_ID: str = ""
