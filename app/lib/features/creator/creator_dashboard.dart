@@ -30,23 +30,7 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
   }
 
   Future<void> _requestPayout(double available) async {
-    final amount = await Navigator.of(context).push<double>(
-      MaterialPageRoute(builder: (_) => _PayoutScreen(available: available)),
-    );
-    if (amount == null) return;
-    if (amount <= 0 || amount > available) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Enter an amount between \$0 and \$${available.toStringAsFixed(2)}')));
-      return;
-    }
-    try {
-      await context.read<CreatorService>().requestPayout(amount);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payout requested')));
-        setState(_reload);
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('That did not go through. Please try again.')));
-    }
+    if (await requestPayoutFlow(context, available) && mounted) setState(_reload);
   }
 
   Widget _stat(String label, String value) => Expanded(
@@ -189,16 +173,37 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
   }
 }
 
-/// Payout is a full screen, not a dialog (REBUILD §Step 12) — the amount is
-/// returned via Navigator.pop so the dashboard can submit and refresh.
-class _PayoutScreen extends StatefulWidget {
-  const _PayoutScreen({required this.available});
-  final double available;
-  @override
-  State<_PayoutScreen> createState() => _PayoutScreenState();
+/// Asks for an amount and requests the payout. True when one was requested,
+/// so the caller knows to reload the balance.
+Future<bool> requestPayoutFlow(BuildContext context, double available) async {
+  final amount = await Navigator.of(context).push<double>(
+    MaterialPageRoute(builder: (_) => PayoutRequestScreen(available: available)),
+  );
+  if (amount == null || !context.mounted) return false;
+  if (amount <= 0 || amount > available) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Enter an amount between \$0 and \$${available.toStringAsFixed(2)}')));
+    return false;
+  }
+  try {
+    await context.read<CreatorService>().requestPayout(amount);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payout requested')));
+    return true;
+  } catch (_) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That did not go through. Please try again.')));
+    return false;
+  }
 }
 
-class _PayoutScreenState extends State<_PayoutScreen> {
+/// Payout is a full screen, not a dialog (REBUILD §Step 12) — the amount is
+/// returned via Navigator.pop so the caller can submit and refresh.
+class PayoutRequestScreen extends StatefulWidget {
+  const PayoutRequestScreen({super.key, required this.available});
+  final double available;
+  @override
+  State<PayoutRequestScreen> createState() => _PayoutRequestScreenState();
+}
+
+class _PayoutRequestScreenState extends State<PayoutRequestScreen> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.available.toStringAsFixed(2));
   String? _error;
 

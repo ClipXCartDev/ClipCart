@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../models/clip.dart';
 import '../../services/billing_service.dart';
 import '../../services/catalog_service.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/skeleton_grid.dart';
 import 'home_shell.dart';
 
@@ -30,7 +31,8 @@ class _CatRow {
 class _DiscoverScreenState extends State<DiscoverScreen> {
   final _scroll = ScrollController();
   List<_CatRow> _rows = [];
-  List<Clip> _featured = [];
+  List<Clip> _newest = [];   // the latest uploads, so a creator sees theirs
+  List<Clip> _featured = []; // the admin's picks
   Map<String, dynamic>? _sub; // active subscription or null
   bool _loading = true;
   String? _error;
@@ -74,11 +76,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       // Featured + categories run CONCURRENTLY (was serial → slow refresh).
       // Gather via Future.wait so both futures get a listener synchronously — a
       // categories() error can't land unlistened (no spurious unhandled-async).
+      final fNew = _cs.listClips(sort: 'newest', limit: 12, force: force).catchError((_) => <Clip>[]);
       final fFeat = _cs.listClips(featured: true, limit: 10, force: force).catchError((_) => <Clip>[]);
       final fCats = _cs.categories(force: force);
-      final gathered = await Future.wait<Object?>([fFeat, fCats]);
-      _featured = gathered[0] as List<Clip>;
-      final cats = gathered[1] as List<Map<String, dynamic>>;
+      final gathered = await Future.wait<Object?>([fNew, fFeat, fCats]);
+      _newest = gathered[0] as List<Clip>;
+      _featured = gathered[1] as List<Clip>;
+      final cats = gathered[2] as List<Map<String, dynamic>>;
       // One rail per category, all fetched IN PARALLEL (was a serial await loop
       // per category — the main cause of the long refresh the client saw).
       final rowFutures = cats.map((c) {
@@ -134,7 +138,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         children: [
           _header(),
           const SizedBox(height: 4),
-          if (_featured.isNotEmpty) _rail('Newly released', _featured, null),
+          // "Newly released" showed the admin's featured picks, so a clip that
+          // had just gone live was nowhere on the home screen - the first thing
+          // a creator looks for after uploading.
+          if (_newest.isNotEmpty) _rail('Newly released', _newest, null),
+          if (_featured.isNotEmpty) _rail('Featured', _featured, null),
           for (final row in _rows)
             _rail(row.name, row.clips, () { exploreCategory.value = row.slug; homeTab.value = 1; }),
           const SizedBox(height: 8),
@@ -191,6 +199,29 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   // of having three — without it an expiring plan reads exactly like a healthy
   // one, and the user only finds out when a clip refuses to open.
   Widget _subPill() {
+    // A creator signs in to upload, not to buy. Their way into the studio was
+    // the second-last row of the Account tab, so a creator opening the app
+    // found a customer's home with a Subscribe button and nothing of theirs.
+    if (context.watch<AuthController>().user?.isEditor == true) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.push('/creator'),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF7A62D6), AppColors.brand]),
+            borderRadius: BorderRadius.circular(R.pill),
+            boxShadow: [BoxShadow(color: AppColors.brand.withValues(alpha: 0.34), blurRadius: 11, offset: const Offset(0, 3))],
+          ),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.video_call_rounded, size: 17, color: Colors.white),
+            SizedBox(width: 6),
+            Text('Creator studio', style: TextStyle(fontFamily: kSans, fontSize: 13, height: 1.0, fontWeight: FontWeight.w700, letterSpacing: -0.1, color: Colors.white)),
+          ]),
+        ),
+      );
+    }
     final active = _hasPlan;
     final expiresRaw = _sub?['expires_at'] ?? _sub?['current_period_end'] ?? _sub?['end_at'];
     DateTime? expires;
@@ -265,6 +296,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   /// one rather than nothing, so a newly added category never looks broken.
   static const Map<String, String> _railEmoji = {
     'newly released': '✨',
+    'featured': '⭐',
     'trending': '🔥',
     'anime': '🌸',
     'comedy': '😂',

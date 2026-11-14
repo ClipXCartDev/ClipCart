@@ -9,6 +9,7 @@ import '../../core/ui_kit.dart';
 import '../../services/billing_service.dart';
 import '../../state/auth_controller.dart';
 import '../auth/change_password_sheet.dart';
+import '../creator/creator_shell.dart';
 import '../library/library_screen.dart';
 import '../projects/projects_screen.dart';
 import '../search/search_screen.dart';
@@ -50,13 +51,17 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // A creator gets an app of their own: their clips, their earnings, the
+    // upload button. These tabs are the catalog a customer shops in, and an
+    // admin keeps them, reaching the studio from the header instead.
+    if (context.watch<AuthController>().user?.role == 'editor') return const CreatorShell();
     // §4.7 five tabs: Home · Explore · Editor · My Clips · Account.
     const tabs = [
       DiscoverScreen(),           // 0 Home — category rails + plan banner
       _ExploreTab(),              // 1 Explore — search grid
       ProjectsScreen(),           // 2 Editor — unfinished drafts (§21)
       LibraryScreen(tabIndex: 3), // 3 My Clips — Created | Liked (§22)
-      _AccountTab(),              // 4 Account (§24)
+      AccountTab(),               // 4 Account (§24)
     ];
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -130,13 +135,17 @@ class _TabBar extends StatelessWidget {
   }
 }
 
-class _AccountTab extends StatefulWidget {
-  const _AccountTab();
+class AccountTab extends StatefulWidget {
+  const AccountTab({super.key, this.creator = false});
+
+  /// In the creator's app: no plan card (a creator is paid, not charged) and
+  /// no studio link (the whole app is the studio).
+  final bool creator;
   @override
-  State<_AccountTab> createState() => _AccountTabState();
+  State<AccountTab> createState() => _AccountTabState();
 }
 
-class _AccountTabState extends State<_AccountTab> {
+class _AccountTabState extends State<AccountTab> {
   late Future<Map<String, dynamic>?> _sub;
   int? _deviceCount;
 
@@ -188,11 +197,33 @@ class _AccountTabState extends State<_AccountTab> {
                 Text(user?.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodySmall),
               ]),
             ),
+            if (widget.creator) const StatusPill('CREATOR', AppColors.brandTint, AppColors.brandInk),
           ]),
         ),
-        const SizedBox(height: 11),
+        // The studio is what a creator is here for, so it comes first rather
+        // than between Plans and Log out.
+        if (!widget.creator && user?.isEditor == true) ...[
+          const SizedBox(height: 11),
+          DesignCard(
+            padding: const EdgeInsets.all(14),
+            onTap: () => context.push('/creator'),
+            child: const Row(children: [
+              CircleAvatar(radius: 22, backgroundColor: AppColors.brandTint, child: Icon(Icons.video_call_rounded, color: AppColors.brand)),
+              SizedBox(width: 13),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text('Creator studio', style: TextStyle(fontFamily: kSans, fontSize: 15.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  SizedBox(height: 4),
+                  Text('Upload clips, track downloads and earnings', style: T.bodySmall),
+                ]),
+              ),
+              Icon(Icons.chevron_right_rounded, color: AppColors.mut),
+            ]),
+          ),
+        ],
+        if (!widget.creator) const SizedBox(height: 11),
         // dark plan card (§24)
-        FutureBuilder<Map<String, dynamic>?>(
+        if (!widget.creator) FutureBuilder<Map<String, dynamic>?>(
           future: _sub,
           builder: (context, snap) {
             final sub = snap.data;
@@ -217,8 +248,7 @@ class _AccountTabState extends State<_AccountTab> {
           ListRowTile(label: 'Notifications', onTap: () => context.push('/notifications')),
           // Change password moved here from Help & support (client §7).
           ListRowTile(label: 'Change password', onTap: () => showAppSheet(context, (_) => const ChangePasswordSheet())),
-          ListRowTile(label: 'Plans & subscription', onTap: () async { await context.push('/plans'); _refresh(); }),
-          if (user?.isEditor == true) ListRowTile(label: 'Creator studio', onTap: () => context.push('/creator')),
+          if (!widget.creator) ListRowTile(label: 'Plans & subscription', onTap: () async { await context.push('/plans'); _refresh(); }),
           ListRowTile(label: 'Log out', danger: true, chevron: false, onTap: () => context.read<AuthController>().logout()),
         ]),
         const SizedBox(height: 20),
