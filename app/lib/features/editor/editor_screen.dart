@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderStack;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -3561,7 +3562,7 @@ class _EditorScreenState extends State<EditorScreen> {
     );
     return Align(
       alignment: Alignment(s.dx * 2 - 1, s.dy * 2 - 1),
-      child: Stack(clipBehavior: Clip.none, children: [
+      child: _HandleStack(children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = s),
@@ -3612,25 +3613,30 @@ class _EditorScreenState extends State<EditorScreen> {
           }),
         ),
         if (selected && !s.locked) ...[
-          Positioned(left: -11, top: -11, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
-          Positioned(right: -11, top: -11, child: _cornerBtn(Icons.edit_rounded, () => _startTyping(s))),
-          Positioned(left: -11, bottom: -11, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
+          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.edit_rounded, () => _startTyping(s))),
+          Positioned(left: -19, bottom: -19, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
           Positioned(right: -11, bottom: -11, child: _resizeHandle(s, w, h, rotate: true)),
         ],
         if (selected && s.locked)
-          Positioned(right: -11, top: -11, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(s))),
+          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(s))),
       ]),
     );
   }
 
   /// A CapCut-style round corner action button on a selected overlay.
+  // Drawn at 24, but a fingertip needs about 40: the padding is part of the
+  // target and not of the look.
   Widget _cornerBtn(IconData icon, VoidCallback onTap) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: 24, height: 24,
-          decoration: BoxDecoration(color: Colors.black.withOpacity(0.72), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.4)),
-          child: Icon(icon, size: 13, color: Colors.white),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Container(
+            width: 24, height: 24,
+            decoration: BoxDecoration(color: Colors.black.withOpacity(0.72), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.4)),
+            child: Icon(icon, size: 13, color: Colors.white),
+          ),
         ),
       );
 
@@ -3708,7 +3714,7 @@ class _EditorScreenState extends State<EditorScreen> {
       top: p.logoDy * h,
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
-        child: Stack(clipBehavior: Clip.none, children: [
+        child: _HandleStack(children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = 'logo'),
@@ -3751,11 +3757,11 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
         if (selected && !p.logoLocked) ...[
-          Positioned(left: -11, top: -11, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
           Positioned(right: -11, bottom: -11, child: _resizeHandle('logo', w, h, rotate: true)),
         ],
         if (selected && p.logoLocked)
-          Positioned(right: -11, top: -11, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock('logo'))),
+          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock('logo'))),
         ]),
       ),
     );
@@ -3765,7 +3771,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final selected = identical(_selected, st);
     return Align(
       alignment: Alignment(st.dx * 2 - 1, st.dy * 2 - 1),
-      child: Stack(clipBehavior: Clip.none, children: [
+      child: _HandleStack(children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = st),
@@ -3821,12 +3827,12 @@ class _EditorScreenState extends State<EditorScreen> {
           }),
         ),
         if (selected && !st.locked) ...[
-          Positioned(left: -11, top: -11, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
-          Positioned(left: -11, bottom: -11, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
+          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(left: -19, bottom: -19, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
           Positioned(right: -11, bottom: -11, child: _resizeHandle(st, w, h, rotate: true)),
         ],
         if (selected && st.locked)
-          Positioned(right: -11, top: -11, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
+          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
       ]),
     );
   }
@@ -5237,5 +5243,36 @@ class _NumFieldLightState extends State<_NumFieldLight> {
         ),
       ),
     ]);
+  }
+}
+
+/// A layer's box with its handles hanging off the corners.
+///
+/// The handles sit half outside the layer so they never cover what they edit,
+/// and a plain Stack refuses every touch outside its own size: only the quarter
+/// of each button inside the box answered, and a finger mostly landed on the
+/// other three. The layout is a Stack's exactly - growing the box instead would
+/// move the layer on screen and part it from where the export puts it.
+class _HandleStack extends Stack {
+  const _HandleStack({required super.children}) : super(clipBehavior: Clip.none);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderHandleStack(
+        alignment: alignment,
+        textDirection: textDirection ?? Directionality.maybeOf(context),
+        fit: fit,
+      );
+}
+
+class _RenderHandleStack extends RenderStack {
+  _RenderHandleStack({super.alignment, super.textDirection, super.fit}) : super(clipBehavior: Clip.none);
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (hitTestChildren(result, position: position)) {
+      result.add(BoxHitTestEntry(this, position));
+      return true;
+    }
+    return false;
   }
 }
