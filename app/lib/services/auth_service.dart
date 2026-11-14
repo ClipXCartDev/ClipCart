@@ -33,7 +33,10 @@ class AuthService {
     }
     // Fallback: persisted random id (survives app runs, not uninstall).
     const s = FlutterSecureStorage();
-    var id = await s.read(key: 'cc_device');
+    String? id;
+    try {
+      id = await s.read(key: 'cc_device');
+    } catch (_) {/* restored from a backup this install cannot decrypt */}
     if (id == null) {
       id = 'dev-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32)}';
       await s.write(key: 'cc_device', value: id);

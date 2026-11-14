@@ -6,10 +6,17 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Saving exported videos to the Gallery (gal); only needed on Android <= 9 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- No backup, no transfer. What the app keeps is encrypted with a Keystore
+         key that never leaves the phone, so a copy restored anywhere else cannot
+         be read - a reinstall with a Google backup on came up with a sign-in it
+         could not decrypt and sat on the splash screen. The rules file covers
+         the phones whose makers still transfer with backup switched off. -->
     <application
         android:label="ClipCart"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

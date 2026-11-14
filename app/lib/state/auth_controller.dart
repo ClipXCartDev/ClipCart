@@ -17,18 +17,20 @@ class AuthController extends ChangeNotifier {
   AuthStatus status = AuthStatus.unknown;
   AppUser? user;
 
+  /// Decides whether the app opens signed in. The splash screen waits on this
+  /// and nothing else moves it on, so it has to end whatever goes wrong: one
+  /// unreadable token once left the app on the splash screen for good.
   Future<void> bootstrap() async {
-    final token = await tokens.access;
-    if (token == null) {
-      status = AuthStatus.guest;
-    } else {
-      try {
+    var next = AuthStatus.guest;
+    try {
+      if (await tokens.access != null) {
         user = await auth.me();
-        status = AuthStatus.authed;
-      } catch (_) {
-        status = AuthStatus.guest;
+        next = AuthStatus.authed;
       }
+    } catch (_) {
+      user = null;
     }
+    status = next;
     notifyListeners();
   }
 
