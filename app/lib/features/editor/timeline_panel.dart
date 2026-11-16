@@ -243,10 +243,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
   Widget build(BuildContext context) {
     final rows = _rowsHeight();
     final h = (_zoomH + _rulerH + _gap + _videoH + _gap + rows + 12)
-        .clamp(136.0, widget.compact ? 241.0 : 326.0)
+        .clamp(104.0, widget.compact ? 241.0 : 326.0)
         .toDouble();
     return Container(
-      color: AppColors.surfaceHover,
+      color: EdColors.surfaceHover,
       height: h,
       child: Column(children: [
         _zoomBar(),
@@ -418,7 +418,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
         behavior: HitTestBehavior.opaque,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          child: Icon(i, size: 16, color: AppColors.inkMuted),
+          child: Icon(i, size: 16, color: EdColors.inkMuted),
         ),
       );
 
@@ -433,7 +433,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
       // aligns with the video track, so the column starts where the tracks do
       Positioned(
         left: 4, right: 4, top: _rulerH + _gap, height: _videoH,
-        child: _gutterTile(Icons.movie_outlined, AppColors.inkMuted, null, null),
+        child: _gutterTile(Icons.movie_outlined, EdColors.inkMuted, null, null),
       ),
       for (var i = 0; i < lanes.length; i++)
         Positioned(
@@ -454,14 +454,14 @@ class _TimelinePanelState extends State<TimelinePanel> {
   Widget _gutterTile(IconData icon, Color colour, bool? foldable, TimelineGroup? g) {
     final tile = Container(
       decoration: BoxDecoration(
-        color: AppColors.bgAlt,
+        color: EdColors.bgAlt,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(icon, size: 15, color: colour),
         if (foldable == true)
           Icon(g!.open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-              size: 12, color: AppColors.inkFaint),
+              size: 12, color: EdColors.inkFaint),
       ]),
     );
     if (g == null || foldable != true) return tile;
@@ -522,10 +522,11 @@ class _TimelinePanelState extends State<TimelinePanel> {
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppColors.warnIcon.withValues(alpha: 0.16),
+                      // a quiet light wash, not a warning colour: two captions
+                      // at once is often on purpose (a dialogue)
+                      color: Colors.white.withValues(alpha: 0.06),
                       borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                          color: AppColors.warnIcon.withValues(alpha: 0.75), width: 1),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.28), width: 1),
                     ),
                   ),
                 ),
@@ -539,17 +540,17 @@ class _TimelinePanelState extends State<TimelinePanel> {
             if (_snapGuide != null)
               Positioned(
                 left: _pad + _scale.xOf(_snapGuide!) - 0.5, top: 0, height: totalH,
-                child: IgnorePointer(child: Container(width: 1, color: AppColors.okIcon)),
+                child: IgnorePointer(child: Container(width: 1, color: EdColors.okIcon)),
               ),
             Positioned(
               left: playX - 1, top: 0, height: totalH,
-              child: IgnorePointer(child: Container(width: 2, color: AppColors.ink)),
+              child: IgnorePointer(child: Container(width: 2, color: EdColors.ink)),
             ),
             Positioned(
               left: playX - 6, top: -3,
               child: IgnorePointer(
                 child: Container(width: 12, height: 12,
-                    decoration: const BoxDecoration(color: AppColors.ink, shape: BoxShape.circle)),
+                    decoration: const BoxDecoration(color: EdColors.ink, shape: BoxShape.circle)),
               ),
             ),
           ]),
@@ -571,10 +572,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
-                color: _trimGrab == (isStart ? 1 : 2) ? AppColors.brandPressed : AppColors.brand,
+                color: _trimGrab == (isStart ? 1 : 2) ? EdColors.brandPressed : EdColors.brand,
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: const Icon(Icons.drag_indicator, size: 15, color: Colors.white),
+              child: const Icon(Icons.drag_indicator, size: 15, color: EdColors.onBrand),
             ),
           ),
         );
@@ -584,9 +585,9 @@ class _TimelinePanelState extends State<TimelinePanel> {
           child: IgnorePointer(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: EdColors.brand, borderRadius: BorderRadius.circular(8)),
               child: Text(_fmt(value),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)),
+                  style: const TextStyle(color: EdColors.onBrand, fontWeight: FontWeight.w700, fontSize: 11)),
             ),
           ),
         );
@@ -647,10 +648,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
         top: 0,
         child: IgnorePointer(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 1, height: 5, color: AppColors.line),
+            Container(width: 1, height: 5, color: EdColors.line),
             const SizedBox(height: 1),
             Text(_fmt(t),
-                style: const TextStyle(fontFamily: kMono, fontSize: 9, height: 1.0, color: AppColors.inkFaint)),
+                style: const TextStyle(fontFamily: kMono, fontSize: 9, height: 1.0, color: EdColors.inkFaint)),
           ]),
         ),
       ));
@@ -664,7 +665,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Stack(fit: StackFit.expand, children: [
-        const ColoredBox(color: AppColors.bgAlt),
+        const ColoredBox(color: EdColors.bgAlt),
         if (strip.isReady)
           // Tiles the width of a whole frame, each showing the one nearest its
           // own position. Sizing a tile to the time it covers meant squeezing a
@@ -720,7 +721,8 @@ class _TimelinePanelState extends State<TimelinePanel> {
           colour: g.colour,
           icon: g.icon,
           label: g.items.length == 1 ? g.label : '${g.label}  ${g.items.length}',
-          trailing: const Icon(Icons.expand_more_rounded, size: 14, color: Colors.white70),
+          trailing: Icon(Icons.expand_more_rounded, size: 14,
+              color: g.colour.computeLuminance() > 0.45 ? EdColors.onBrand.withValues(alpha: 0.7) : Colors.white70),
         ),
       ),
     );
@@ -836,7 +838,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
                 child: Container(
                   width: 2, height: _rowH * 0.42,
                   decoration: BoxDecoration(
-                    color: AppColors.inkFaint, borderRadius: BorderRadius.circular(1)),
+                    color: EdColors.inkFaint, borderRadius: BorderRadius.circular(1)),
                 ),
               ),
             ),
@@ -850,8 +852,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
     required String label,
     bool selected = false,
     Widget? trailing,
-  }) =>
-      Container(
+  }) {
+    // black on a light block (the yellow caption track), white on a dark one
+    final fg = colour.computeLuminance() > 0.45 ? EdColors.onBrand : Colors.white;
+    return Container(
         decoration: BoxDecoration(
           color: colour.withValues(alpha: selected ? 1 : 0.82),
           borderRadius: BorderRadius.circular(7),
@@ -859,20 +863,20 @@ class _TimelinePanelState extends State<TimelinePanel> {
           // keeps "two captions back to back" from reading as one long one.
           border: selected
               ? Border.all(color: Colors.white, width: 2)
-              : Border.all(color: AppColors.bg, width: 1),
+              : Border.all(color: EdColors.bg, width: 1),
         ),
         padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 7),
         child: Row(children: [
-          Icon(icon, size: 13, color: Colors.white),
+          Icon(icon, size: 13, color: fg),
           const SizedBox(width: 5),
           Expanded(
             child: Text(label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
           ),
           if (trailing != null) trailing,
         ]),
       );
+  }
 }

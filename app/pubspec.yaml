@@ -52,7 +52,16 @@ flutter:
     - assets/fonts/   # place a default Roboto.ttf here (see app/README.md)
     - assets/icon/
   fonts:
-    # UI typeface — Instrument Sans (variable, 400–700). Design system default.
+    # UI typeface - Figtree (variable, 300-900), OFL (assets/fonts/OFL-Figtree.txt).
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree-Variable.ttf
+    # Caption face for the UI - Anton. A separate family name from the editor's
+    # caption font of the same file, which is loaded at runtime.
+    - family: AntonDisplay
+      fonts:
+        - asset: assets/fonts/Anton.ttf
+    # Former UI typeface, still offered as a caption font in the editor.
     - family: InstrumentSans
       fonts:
         - asset: assets/fonts/InstrumentSans-Regular.ttf

@@ -47,6 +47,8 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   String? _markLocalPath;    // the same mark on this device, to place it on the footage
   int _srtCount = 0;         // captions brought in from a subtitle file
   bool _importing = false;
+  bool _markUploading = false;
+  String? _srtName;          // the subtitle file's name, to say where captions came from
 
   Future<void> _pickBase() async {
     final res = await FilePicker.platform.pickFiles(type: FileType.video);
@@ -64,7 +66,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       // against. A caption that starts past the end renders nowhere, which
       // reads as the file having failed.
       _fitCaptionsToClip();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Base clip uploaded')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Video uploaded')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Upload failed. Please try again.')));
     } finally {
@@ -139,11 +141,12 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
         final existing = [...((_overlays?['subs'] as List?) ?? const [])];
         _overlays = {...?_overlays, 'subs': [...existing, ...caps]};
         _srtCount = caps.length;
+        _srtName = res!.files.single.name;
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${caps.length} caption${caps.length == 1 ? '' : 's'} added — '
-              'open Design the layers to style and position them'),
+          content: Text('${caps.length} caption${caps.length == 1 ? '' : 's'} added. '
+              'Style and place them in Lay it out.'),
         ));
       }
     } on SubtitleImportError catch (e) {
@@ -168,7 +171,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     );
     final file = res?.files.single;
     if (file?.path == null) return;
-    setState(() => _uploading = true);
+    setState(() => _markUploading = true);
     try {
       final key = await context.read<CreatorService>().uploadMark(file!.path!, file.name);
       setState(() {
@@ -178,7 +181,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Mark uploaded')));
+            .showSnackBar(const SnackBar(content: Text('Mark added')));
       }
     } catch (_) {
       if (mounted) {
@@ -186,7 +189,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
             const SnackBar(content: Text('That upload did not go through. Please try again.')));
       }
     } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (mounted) setState(() => _markUploading = false);
     }
   }
 
@@ -240,62 +243,13 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     super.dispose();
   }
 
-  /// One row for a file the creator attaches: same shape as the layer row
-  /// above it, so the three reads as one list rather than three designs.
-  Widget _fileRow({
-    required IconData icon,
-    required bool on,
-    required String title,
-    required String subtitle,
-    required String action,
-    required bool busy,
-    VoidCallback? onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(R.card),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: on ? AppColors.brandTint : AppColors.surface,
-          borderRadius: BorderRadius.circular(R.card),
-          border: Border.all(color: on ? AppColors.brand : AppColors.line),
-        ),
-        child: Row(children: [
-          Icon(icon, color: on ? AppColors.brand : AppColors.mut, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.ink)),
-                const SizedBox(height: 2),
-                Text(subtitle,
-                    maxLines: 2,
-                    style: const TextStyle(color: AppColors.mut, fontSize: 11.5)),
-              ],
-            ),
-          ),
-          if (busy)
-            const SizedBox(
-                width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          else
-            Text(action,
-                style: const TextStyle(
-                    color: AppColors.brand, fontWeight: FontWeight.w600, fontSize: 13)),
-        ]),
-      ),
-    );
-  }
-
   Future<void> _submit() async {
+    if (_baseKey == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add the video first')));
+      return;
+    }
     if (_title.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Title required')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add a title')));
       return;
     }
     setState(() => _busy = true);
@@ -312,31 +266,38 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
         'overlays': _overlaysPayload,
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Submitted for review')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Clip submitted')));
         context.pop();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('That did not go through. Please try again.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That did not go through. Please try again.')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  // Brand-violet selectable chip (uniform selection across the app).
-  Widget _brandChip(String label, bool selected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.brand : AppColors.surface,
-          borderRadius: BorderRadius.circular(R.pill),
-          border: Border.all(color: selected ? AppColors.brand : AppColors.line),
+  Widget _choice(String label, bool selected, VoidCallback onTap) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.ink : AppColors.surface,
+            borderRadius: BorderRadius.circular(R.pill),
+            border: Border.all(color: selected ? AppColors.ink : AppColors.line),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontFamily: kSans,
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? AppColors.bg : AppColors.inkMuted)),
         ),
-        child: Text(label,
-            style: TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: selected ? Colors.white : AppColors.inkMuted)),
       ),
     );
   }
@@ -349,147 +310,270 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Discard this upload?', style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text('Discard this upload?', style: TextStyle(fontWeight: FontWeight.w700)),
         content: const Text('The clip, subtitles, mark and layers added here will be lost.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Discard', style: TextStyle(color: AppColors.errText, fontWeight: FontWeight.w600))),
+              child: const Text('Discard', style: TextStyle(color: AppColors.errText, fontWeight: FontWeight.w700))),
         ],
       ),
     );
     if (leave == true && mounted) context.pop();
   }
 
+  static String _mmss(double sec) {
+    final s = sec.round();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  static String _fileName(String path) => path.split(RegExp(r'[\\/]')).last;
+
+  /// One step of the upload. The number is the order the work happens in;
+  /// a finished step swaps it for a tick.
+  Widget _step({
+    required int n,
+    required bool done,
+    required String title,
+    bool optional = false,
+    bool enabled = true,
+    String? action,
+    bool busy = false,
+    VoidCallback? onTap,
+    required Widget body,
+  }) {
+    final tappable = enabled && !busy && onTap != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.55,
+      child: Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(R.large),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(R.large),
+          onTap: tappable ? onTap : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Semantics(
+                label: done ? 'Step $n, done' : 'Step $n',
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: done ? AppColors.ink : AppColors.surface,
+                    shape: BoxShape.circle,
+                    border: done ? null : Border.all(color: AppColors.lineStrong, width: 1.5),
+                  ),
+                  child: done
+                      ? const Icon(Icons.check_rounded, size: 18, color: AppColors.bg)
+                      : ExcludeSemantics(
+                          child: Text('$n', style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink))),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(
+                    height: 30,
+                    child: Row(children: [
+                      Text(title, style: const TextStyle(fontFamily: kSans, fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                      if (optional) ...[
+                        const SizedBox(width: 8),
+                        const Text('Optional', style: TextStyle(fontFamily: kSans, fontSize: 13, color: AppColors.inkFaint)),
+                      ],
+                      const Spacer(),
+                      if (busy)
+                        const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.ink))
+                      else if (action != null && enabled)
+                        Text(action, style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink, decoration: TextDecoration.underline)),
+                    ]),
+                  ),
+                  const SizedBox(height: 2),
+                  body,
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const _note = TextStyle(fontFamily: kSans, fontSize: 14, height: 1.4, color: AppColors.inkMuted);
+
+  Widget _tag(String t) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(R.pill)),
+        child: Text(t, style: const TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
+      );
+
+  static const _layerNames = {
+    'subtitle': 'Subtitles',
+    'handle': 'Handle',
+    'cta': 'Call to action',
+    'ending': 'Ending',
+    'aspect': 'Aspect ratio',
+  };
+
   @override
   Widget build(BuildContext context) {
+    final hasVideo = _baseKey != null;
     return PopScope(
       canPop: !_hasWork,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmLeave();
       },
       child: Scaffold(
-      appBar: AppBar(title: const Text('Upload clip', style: TextStyle(fontWeight: FontWeight.w600))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          InkWell(
-            onTap: _uploading ? null : _pickBase,
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: _baseKey != null ? AppColors.okBg : AppColors.surface,
-                borderRadius: BorderRadius.circular(R.card),
-                border: Border.all(color: _baseKey != null ? AppColors.ok : AppColors.line),
+        backgroundColor: AppColors.bg,
+        appBar: AppBar(
+          backgroundColor: AppColors.bg,
+          leading: IconButton(
+            tooltip: 'Close',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          titleSpacing: 0,
+          title: const Text('New clip', style: TextStyle(fontFamily: kSans, fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.ink)),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            _step(
+              n: 1,
+              done: hasVideo,
+              title: 'Video',
+              action: hasVideo ? 'Replace' : 'Choose',
+              busy: _uploading,
+              onTap: _uploading ? null : _pickBase,
+              body: hasVideo && _baseLocalPath != null
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_fileName(_baseLocalPath!), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, fontSize: 14, color: AppColors.ink)),
+                      if (_baseDuration > 0) ...[const SizedBox(height: 6), _tag(_mmss(_baseDuration))],
+                    ])
+                  : Text(_uploading ? 'Uploading the video…' : 'The clip customers will edit and export.', style: _note),
+            ),
+            const SizedBox(height: 10),
+            _step(
+              n: 2,
+              done: _srtCount > 0,
+              title: 'Subtitles',
+              optional: true,
+              action: _srtCount > 0 ? 'Replace' : 'Choose',
+              busy: _importing,
+              onTap: _importing ? null : _importSubtitles,
+              body: Text(
+                _srtCount > 0
+                    ? '$_srtCount caption${_srtCount == 1 ? '' : 's'}${_srtName == null ? '' : ' from $_srtName'}${_baseDuration > 0 ? ', cut to the clip' : ''}'
+                    : 'An .srt or .vtt file. The timings come with it.',
+                style: _note,
               ),
-              child: _uploading
-                  ? const Center(child: Padding(padding: EdgeInsets.all(6), child: CircularProgressIndicator()))
-                  : Column(children: [
-                      Icon(_baseKey != null ? Icons.check_circle : Icons.upload_file, color: _baseKey != null ? AppColors.ok : AppColors.brand, size: 26),
-                      const SizedBox(height: 8),
-                      Text(_baseKey != null ? 'Base clip uploaded' : 'Tap to upload base clip (MP4)', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+            ),
+            const SizedBox(height: 10),
+            _step(
+              n: 3,
+              done: _markKey != null,
+              title: 'Your mark',
+              optional: true,
+              action: _markKey == null ? 'Choose' : 'Replace',
+              busy: _markUploading,
+              onTap: _markUploading ? null : _pickMark,
+              body: _markKey == null
+                  ? const Text('A PNG that goes on every copy customers make.', style: _note)
+                  : Row(children: [
+                      if (_markLocalPath != null)
+                        Container(
+                          width: 36,
+                          height: 36,
+                          margin: const EdgeInsets.only(right: 10),
+                          decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(8)),
+                          clipBehavior: Clip.antiAlias,
+                          child: Image.file(File(_markLocalPath!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                        ),
+                      Expanded(child: Text('${_markName ?? 'Your mark'}, on every copy', maxLines: 2, overflow: TextOverflow.ellipsis, style: _note)),
                     ]),
             ),
-          ),
-          const SizedBox(height: 10),
-          // Layer design — only once there's footage to lay them out on.
-          Opacity(
-            opacity: _baseLocalPath == null ? 0.5 : 1,
-            child: InkWell(
-              onTap: _baseLocalPath == null ? null : _designLayers,
-              borderRadius: BorderRadius.circular(R.card),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: _overlayCount > 0 ? AppColors.brandTint : AppColors.surface,
-                  borderRadius: BorderRadius.circular(R.card),
-                  border: Border.all(color: _overlayCount > 0 ? AppColors.brand : AppColors.line),
-                ),
-                child: Row(children: [
-                  Icon(_overlayCount > 0 ? Icons.layers_rounded : Icons.layers_outlined,
-                      color: _overlayCount > 0 ? AppColors.brand : AppColors.mut, size: 22),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(_overlayCount > 0 ? '$_overlayCount layer${_overlayCount == 1 ? '' : 's'} attached' : 'Design the layers (optional)',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.ink)),
-                      const SizedBox(height: 2),
-                      Text(
-                        _baseLocalPath == null
-                            ? 'Upload the base clip first'
-                            : 'Captions the customer opens already styled, then edits',
-                        style: const TextStyle(color: AppColors.mut, fontSize: 11.5),
-                      ),
-                    ]),
+            const SizedBox(height: 10),
+            _step(
+              n: 4,
+              done: _overlayCount > 0,
+              title: 'Lay it out',
+              enabled: _baseLocalPath != null,
+              action: _overlayCount > 0 ? 'Edit' : 'Open',
+              onTap: _designLayers,
+              body: Text(
+                _baseLocalPath == null
+                    ? 'Add the video first.'
+                    : _overlayCount > 0
+                        ? '$_overlayCount layer${_overlayCount == 1 ? '' : 's'} placed. Customers open the clip with them and restyle them.'
+                        : 'Place the captions, your mark, a handle and a call to action on the footage.',
+                style: _note,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _step(
+              n: 5,
+              done: _title.text.trim().isNotEmpty,
+              title: 'Details',
+              body: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  TextField(
+                    controller: _title,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(labelText: 'Title'),
                   ),
-                  if (_baseLocalPath != null)
-                    Text(_overlayCount > 0 ? 'Edit' : 'Open',
-                        style: const TextStyle(color: AppColors.brand, fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 10),
+                  TextField(controller: _movie, decoration: const InputDecoration(labelText: 'Movie or show')),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(child: TextField(controller: _genre, decoration: const InputDecoration(labelText: 'Genre'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: _language, decoration: const InputDecoration(labelText: 'Language'))),
+                  ]),
+                  const SizedBox(height: 10),
+                  TextField(controller: _tags, decoration: const InputDecoration(labelText: 'Tags, separated by commas')),
+                  const SizedBox(height: 16),
+                  const Text('Who can edit it', style: TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    _choice('Everyone', _access == 'free', () => setState(() => _access = 'free')),
+                    const SizedBox(width: 8),
+                    _choice('Pro members', _access == 'pro', () => setState(() => _access = 'pro')),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Text('What customers can change', style: TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final l in _allLayers)
+                        _choice(_layerNames[l] ?? l, _layers.contains(l),
+                            () => setState(() => _layers.contains(l) ? _layers.remove(l) : _layers.add(l))),
+                    ],
+                  ),
                 ]),
               ),
             ),
+          ],
+        ),
+        bottomNavigationBar: Container(
+          decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.line))),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                PrimaryButton(label: 'Submit clip', loading: _busy, onPressed: _busy || _uploading || _markUploading ? null : _submit),
+                const SizedBox(height: 8),
+                const Text('It goes live once it is checked', style: TextStyle(fontFamily: kSans, fontSize: 13, color: AppColors.inkMuted)),
+              ]),
+            ),
           ),
-          const SizedBox(height: 10),
-          _fileRow(
-            icon: _srtCount > 0 ? Icons.closed_caption : Icons.closed_caption_outlined,
-            on: _srtCount > 0,
-            title: _srtCount > 0
-                ? '$_srtCount caption${_srtCount == 1 ? '' : 's'} from your file'
-                : 'Add subtitles (.srt / .vtt)',
-            subtitle: _srtCount > 0
-                ? 'Style and position them in Design the layers'
-                : 'From any transcription tool — timings come across with them',
-            action: _srtCount > 0 ? 'Replace' : 'Choose',
-            busy: _importing,
-            onTap: _importing ? null : _importSubtitles,
-          ),
-          const SizedBox(height: 10),
-          _fileRow(
-            icon: _markKey != null ? Icons.branding_watermark : Icons.branding_watermark_outlined,
-            on: _markKey != null,
-            title: _markKey == null ? 'Add your mark (optional)' : (_markName ?? 'Mark uploaded'),
-            subtitle: _markKey == null
-                ? 'A PNG that goes on every customer\'s copy of this clip'
-                : 'Place and size it in Design the layers',
-            action: _markKey == null ? 'Choose' : 'Replace',
-            busy: false,
-            onTap: _uploading ? null : _pickMark,
-          ),
-          const SizedBox(height: 14),
-          TextField(controller: _title, decoration: const InputDecoration(labelText: 'Title')),
-          const SizedBox(height: 10),
-          TextField(controller: _movie, decoration: const InputDecoration(labelText: 'Movie name')),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: TextField(controller: _genre, decoration: const InputDecoration(labelText: 'Genre'))),
-            const SizedBox(width: 10),
-            Expanded(child: TextField(controller: _language, decoration: const InputDecoration(labelText: 'Language'))),
-          ]),
-          const SizedBox(height: 10),
-          TextField(controller: _tags, decoration: const InputDecoration(labelText: 'Tags (comma separated)')),
-          const SizedBox(height: 16),
-          const Text('Access', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Row(children: [
-            _brandChip('Free', _access == 'free', () => setState(() => _access = 'free')),
-            const SizedBox(width: 8),
-            _brandChip('Pro', _access == 'pro', () => setState(() => _access = 'pro')),
-          ]),
-          const SizedBox(height: 16),
-          const Text('Customizable layers', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _allLayers
-                .map((l) => _brandChip(l, _layers.contains(l), () => setState(() => _layers.contains(l) ? _layers.remove(l) : _layers.add(l))))
-                .toList(),
-          ),
-          const SizedBox(height: 20),
-          PrimaryButton(label: 'Submit for review', icon: Icons.send, loading: _busy, onPressed: _busy ? null : _submit),
-        ],
-      ),
+        ),
       ),
     );
   }

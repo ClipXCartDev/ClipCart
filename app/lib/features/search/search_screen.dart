@@ -1,12 +1,13 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
+import '../../widgets/fun_fx.dart';
 import '../../core/ui_kit.dart';
 import '../../models/clip.dart';
 import '../../services/billing_service.dart';
@@ -307,14 +308,14 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                 decoration: BoxDecoration(
-                  color: selected ? AppColors.brand : AppColors.bgAlt,
+                  color: selected ? AppColors.ink : AppColors.bgAlt,
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: selected ? AppColors.brand : AppColors.line),
+                  border: Border.all(color: selected ? AppColors.ink : AppColors.line),
                 ),
                 child: Text(label,
                     style: TextStyle(
                         fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600,
-                        color: selected ? Colors.white : AppColors.ink)),
+                        color: selected ? AppColors.bg : AppColors.ink)),
               ),
             );
 
@@ -409,7 +410,7 @@ class _SearchScreenState extends State<SearchScreen> {
               setState(() {}); // keep the clear button in sync
             },
             style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.ink),
-            cursorColor: AppColors.brand,
+            cursorColor: AppColors.ink,
             // flat: no fill / no border of its own — the pill IS the field
             decoration: const InputDecoration(
               isCollapsed: true,
@@ -449,12 +450,11 @@ class _SearchScreenState extends State<SearchScreen> {
             width: 42, height: 42,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: active ? AppColors.brand : AppColors.brandTint,
+              color: active ? AppColors.ink : AppColors.surfaceHover2,
               shape: BoxShape.circle,
-              border: active ? null : Border.all(color: AppColors.brandBorder),
-              boxShadow: active ? [BoxShadow(color: AppColors.brand.withValues(alpha: 0.30), blurRadius: 10, offset: const Offset(0, 3))] : null,
+              border: active ? null : Border.all(color: AppColors.line),
             ),
-            child: Icon(Icons.tune_rounded, size: 20, color: active ? Colors.white : AppColors.brand),
+            child: Icon(Icons.tune_rounded, size: 20, color: active ? AppColors.bg : AppColors.ink),
           ),
           if (active)
             Positioned(
@@ -462,8 +462,8 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Container(
                 width: 16, height: 16,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: AppColors.bg, width: 1.5)),
-                child: const Text('1', style: TextStyle(fontFamily: kMono, fontSize: 8.5, fontWeight: FontWeight.w700, color: AppColors.brand)),
+                decoration: BoxDecoration(color: AppColors.brand, shape: BoxShape.circle, border: Border.all(color: AppColors.bg, width: 1.5)),
+                child: const Text('1', style: TextStyle(fontFamily: kSans, fontSize: 8.5, fontWeight: FontWeight.w700, color: AppColors.onBrand)),
               ),
             ),
         ]),
@@ -495,13 +495,13 @@ class _SearchScreenState extends State<SearchScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.brandTint,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: AppColors.brand.withValues(alpha: 0.35)),
+                    border: Border.all(color: AppColors.lineStrong),
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(f.$1,
-                        style: const TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                        style: const TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
                     const SizedBox(width: 3),
-                    const Icon(Icons.close_rounded, size: 14, color: AppColors.brand),
+                    const Icon(Icons.close_rounded, size: 14, color: AppColors.ink),
                   ]),
                 ),
               ),
@@ -531,7 +531,7 @@ class _SearchScreenState extends State<SearchScreen> {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text("Couldn't load clips.", style: T.body),
-          TextButton(onPressed: _boot, child: const Text('Retry', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.brand))),
+          TextButton(onPressed: _boot, child: const Text('Retry', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.ink))),
         ]),
       );
     }
@@ -559,7 +559,7 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     return RefreshIndicator(
       onRefresh: () async { _cs.clearCache(); await _reload(); },
-      color: AppColors.brand,
+      color: AppColors.ink,
       child: GridView.builder(
         controller: _scroll,
         padding: EdgeInsets.fromLTRB(3, 3, 3, 20 + MediaQuery.of(context).viewPadding.bottom),
@@ -576,7 +576,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
-/// A dense grid tile — 9:13 media with a duration readout (bottom-left, soft
+/// A dense grid tile, 9:13 media with a duration readout (bottom-left, soft
 /// shadow) and a lock badge (top-right) on gated clips. No caption.
 class _GridThumb extends StatelessWidget {
   const _GridThumb({required this.clip, this.onTap, this.locked = false});
@@ -610,29 +610,30 @@ class _GridThumb extends StatelessWidget {
             child: Text(
               clip.durationLabel,
               style: const TextStyle(
-                fontFamily: kMono, fontSize: 10, height: 1.0, fontWeight: FontWeight.w500, color: Colors.white,
-                shadows: [Shadow(color: Color(0xB3141129), blurRadius: 4)],
+                fontFamily: kSans, fontSize: 10.5, height: 1.0, fontWeight: FontWeight.w700, color: Colors.white,
+                shadows: [Shadow(color: Color(0xB3000000), blurRadius: 4)],
               ),
             ),
           ),
-          // how many people have used it — bottom-right, opposite the
+          // how many people have used it, bottom-right, opposite the
           // duration, so the two corners read as one line without colliding
           if (clip.usesLabel != null)
             Positioned(
               right: 6, bottom: 6,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.auto_awesome_rounded, size: 9, color: Colors.white,
-                    shadows: [Shadow(color: Color(0xB3141129), blurRadius: 4)]),
+                const Icon(Icons.download_rounded, size: 10, color: Colors.white,
+                    shadows: [Shadow(color: Color(0xB3000000), blurRadius: 4)]),
                 const SizedBox(width: 3),
                 Text(
                   clip.usesLabel!,
                   style: const TextStyle(
-                    fontFamily: kMono, fontSize: 10, height: 1.0, fontWeight: FontWeight.w500, color: Colors.white,
-                    shadows: [Shadow(color: Color(0xB3141129), blurRadius: 4)],
+                    fontFamily: kSans, fontSize: 10.5, height: 1.0, fontWeight: FontWeight.w700, color: Colors.white,
+                    shadows: [Shadow(color: Color(0xB3000000), blurRadius: 4)],
                   ),
                 ),
               ]),
             ),
+          if (clip.isPro) const Positioned(left: 6, top: 6, child: ProBadge()),
           // play badge, and the lock beside it on gated clips. The lock keeps the
           // corner: it is the gate, and it is the one that must not be crowded
           // out when both are present.
@@ -652,7 +653,7 @@ class _GridThumb extends StatelessWidget {
   }
 }
 
-/// A small translucent chip in a tile's corner — play, or the lock on a gated
+/// A small translucent chip in a tile's corner, play, or the lock on a gated
 /// clip. Same size and weight for both so a tile with two reads as one unit.
 class _TileBadge extends StatelessWidget {
   const _TileBadge({required this.icon});
@@ -662,12 +663,12 @@ class _TileBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: 24, height: 24,
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: const Color(0x8C141129), borderRadius: BorderRadius.circular(R.pill)),
+        decoration: BoxDecoration(color: const Color(0x8C000000), borderRadius: BorderRadius.circular(R.pill)),
         child: Icon(icon, size: 13, color: Colors.white),
       );
 }
 
-/// Trending / Newest — the one control a page that wants to be first to a
+/// Trending / Newest, the one control a page that wants to be first to a
 /// clip actually needs; both sorts already existed server-side with nothing
 /// on Explore to reach them. Same compact-pill language as the category
 /// chips it sits beside, distinguished by a small leading glyph.
@@ -691,17 +692,17 @@ class _SortChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppColors.brand : AppColors.surface,
+            color: selected ? AppColors.ink : AppColors.surface,
             borderRadius: BorderRadius.circular(R.pill),
-            border: Border.all(color: selected ? AppColors.brand : AppColors.line),
+            border: Border.all(color: selected ? AppColors.ink : AppColors.line),
             boxShadow: selected
-                ? [BoxShadow(color: AppColors.brand.withValues(alpha: 0.26), blurRadius: 9, offset: const Offset(0, 3))]
+                ? null
                 : null,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 13, color: selected ? Colors.white : AppColors.inkMuted),
+            Icon(icon, size: 13, color: selected ? AppColors.bg : AppColors.inkMuted),
             const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: selected ? Colors.white : AppColors.inkMuted)),
+            Text(label, style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: selected ? AppColors.bg : AppColors.inkMuted)),
           ]),
         ),
       ),
@@ -730,11 +731,11 @@ class _CatChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppColors.brand : AppColors.surface,
+            color: selected ? AppColors.ink : AppColors.surface,
             borderRadius: BorderRadius.circular(R.pill),
-            border: Border.all(color: selected ? AppColors.brand : AppColors.line),
+            border: Border.all(color: selected ? AppColors.ink : AppColors.line),
             boxShadow: selected
-                ? [BoxShadow(color: AppColors.brand.withValues(alpha: 0.26), blurRadius: 9, offset: const Offset(0, 3))]
+                ? null
                 : null,
           ),
           child: AnimatedDefaultTextStyle(
@@ -744,45 +745,10 @@ class _CatChip extends StatelessWidget {
               fontSize: 12.5,
               height: 1.0,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? Colors.white : AppColors.inkMuted,
+              color: selected ? AppColors.bg : AppColors.inkMuted,
             ),
             child: Text(label),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A single checkbox row used inside the filter sheet.
-class _CheckRow extends StatelessWidget {
-  const _CheckRow({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(R.inner),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 13),
-          child: Row(children: [
-            Expanded(child: Text(label, style: T.rowLabel)),
-            Container(
-              width: 22, height: 22,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? AppColors.brand : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: selected ? AppColors.brand : AppColors.lineStrong, width: 1.5),
-              ),
-              child: selected ? const Icon(Icons.check_rounded, size: 15, color: Colors.white) : null,
-            ),
-          ]),
         ),
       ),
     );

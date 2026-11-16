@@ -108,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final focused = focusNode?.hasFocus ?? false;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label, style: T.fieldLabel.copyWith(color: focused ? AppColors.brand : AppColors.inkMuted)),
+        Text(label, style: T.fieldLabel.copyWith(color: focused ? AppColors.ink : AppColors.inkMuted)),
         if (trailingLabel != null) trailingLabel,
       ]),
       const SizedBox(height: 8),
@@ -139,8 +139,8 @@ class _LoginScreenState extends State<LoginScreen> {
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Container(
                 width: 38, height: 38, alignment: Alignment.center,
-                decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(R.inner)),
-                child: const ClipCartLogo(size: 24),
+                decoration: BoxDecoration(color: AppColors.signal, borderRadius: BorderRadius.circular(R.inner)),
+                child: const ClipCartLogo(size: 32),
               ),
               TextButton(
                 onPressed: () => context.go('/home'),
@@ -158,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
               }),
             ),
             const SizedBox(height: 24),
-            Text(_signup ? 'Create your account' : 'Welcome back', style: const TextStyle(fontFamily: kSans, fontSize: 27, height: 1.15, fontWeight: FontWeight.w600, letterSpacing: -1, color: AppColors.ink)),
+            Text(_signup ? 'Create your account' : 'Welcome back', style: const TextStyle(fontFamily: kSans, fontSize: 30, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -0.9, color: AppColors.ink)),
             const SizedBox(height: 8),
             Text(_signup ? 'One account, two devices.' : 'Log in to pick up where you left off.', style: T.body),
             const SizedBox(height: 22),
@@ -169,7 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 20),
             Row(children: const [
               Expanded(child: Divider(color: AppColors.line, height: 1)),
-              Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Text('or email', style: TextStyle(fontFamily: kMono, fontSize: 11.5, color: AppColors.inkFaint, letterSpacing: 1))),
+              Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Text('or with email', style: TextStyle(fontFamily: kSans, fontSize: 13, color: AppColors.inkMuted))),
               Expanded(child: Divider(color: AppColors.line, height: 1)),
             ]),
             const SizedBox(height: 20),
@@ -182,10 +182,10 @@ class _LoginScreenState extends State<LoginScreen> {
             _field('Password', _password, obscure: _obscure, hint: '••••••••', focusNode: _pwFocus,
                 trailingLabel: _signup
                     ? null
-                    : GestureDetector(onTap: _forgot, child: const Text('Forgot password?', style: TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.brand))),
+                    : GestureDetector(onTap: _forgot, child: const Text('Forgot password?', style: TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.ink))),
                 suffix: TextButton(
                   onPressed: () => setState(() => _obscure = !_obscure),
-                  child: Text(_obscure ? 'Show' : 'Hide', style: const TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                  child: Text(_obscure ? 'Show' : 'Hide', style: const TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.ink)),
                 )),
             const SizedBox(height: 9),
             Text(_signup ? 'At least 10 characters with one number.' : 'Your drafts stay saved on this account.', style: T.bodySmall.copyWith(color: AppColors.inkFaint)),

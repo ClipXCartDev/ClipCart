@@ -23,7 +23,7 @@ class PremiumEmptyState extends StatelessWidget {
             Container(
               width: 88, height: 88,
               decoration: const BoxDecoration(color: AppColors.brandSurface, shape: BoxShape.circle),
-              child: Icon(icon, size: 38, color: AppColors.brand),
+              child: Icon(icon, size: 38, color: AppColors.ink),
             ),
             const SizedBox(height: 20),
             Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: AppColors.ink)),

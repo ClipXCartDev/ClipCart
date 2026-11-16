@@ -48,7 +48,7 @@ class _UpdateRequiredScreen extends StatelessWidget {
                   width: 56, height: 56, alignment: Alignment.center,
                   decoration: BoxDecoration(
                       color: AppColors.brandTint, borderRadius: BorderRadius.circular(16)),
-                  child: const Icon(Icons.system_update_rounded, size: 28, color: AppColors.brand),
+                  child: const Icon(Icons.system_update_rounded, size: 28, color: AppColors.ink),
                 ),
                 const SizedBox(height: 22),
                 const Text('A newer ClipCart is ready',
@@ -75,7 +75,7 @@ class _UpdateRequiredScreen extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(u.latestVersion,
                         style: const TextStyle(
-                            fontFamily: kMono, fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                            fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.ink)),
                   ]),
                 ],
                 if (busy) ...[
@@ -90,7 +90,7 @@ class _UpdateRequiredScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Text('Downloading — $pct%',
+                  Text('Downloading, $pct%',
                       style: const TextStyle(fontFamily: kMono, fontSize: 12, color: AppColors.inkMuted)),
                 ],
                 if (u.downloadError != null) ...[

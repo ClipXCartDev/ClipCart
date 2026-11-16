@@ -42,7 +42,7 @@ class ForgotPasswordScreen extends StatelessWidget {
                 Container(
                   width: 52, height: 52, alignment: Alignment.center,
                   decoration: BoxDecoration(color: AppColors.brandTint, borderRadius: BorderRadius.circular(R.inner)),
-                  child: const Icon(Icons.lock_reset_rounded, size: 26, color: AppColors.brand),
+                  child: const Icon(Icons.lock_reset_rounded, size: 26, color: AppColors.ink),
                 ),
                 const SizedBox(height: 20),
                 const Text('Reset your password',

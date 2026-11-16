@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deep-violet launch window — blends into the Flutter splash (no light flash). -->
+<!-- Graphite launch window — blends into the Flutter splash (no light flash). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_bg" />
 </layer-list>

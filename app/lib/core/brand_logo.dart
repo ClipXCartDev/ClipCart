@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 /// Flat, and deliberately so: the design system has no gradients, and a mark
 /// that survives being 48 pixels wide is a mark with no lighting in it.
 class ClipCartLogo extends StatelessWidget {
-  const ClipCartLogo({super.key, this.size = 40, this.draw = 1.0, this.color = Colors.white});
+  const ClipCartLogo({super.key, this.size = 40, this.draw = 1.0, this.color = const Color(0xFF111113)});
   final double size;
 
   /// 0..1 reveal. The triangle arrives first, then the cut opens through it.

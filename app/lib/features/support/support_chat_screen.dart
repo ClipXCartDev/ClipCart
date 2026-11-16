@@ -79,7 +79,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       await _load();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not send — check your connection')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Not sent. Check your connection and try again.')));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -116,9 +116,9 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   }
 
   Widget _body() {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+    if (_loading) return const Center(child: CircularProgressIndicator(color: AppColors.ink));
     if (_error != null) {
-      return Center(child: TextButton(onPressed: () { setState(() { _loading = true; _error = null; }); _load(initial: true); }, child: const Text('Retry', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w600))));
+      return Center(child: TextButton(onPressed: () { setState(() { _loading = true; _error = null; }); _load(initial: true); }, child: const Text('Retry', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600))));
     }
     if (_messages.isEmpty) {
       return ListView(children: const [
@@ -161,7 +161,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
           border: mine ? null : Border.all(color: AppColors.line),
         ),
         child: Text(m.body,
-            style: TextStyle(fontFamily: kSans, fontSize: 14.5, height: 1.4, color: mine ? Colors.white : AppColors.ink)),
+            style: TextStyle(fontFamily: kSans, fontSize: 14.5, height: 1.4, color: mine ? AppColors.onBrand : AppColors.ink)),
       ),
     );
   }
@@ -195,8 +195,8 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
               width: 44, height: 44, alignment: Alignment.center,
               decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
               child: _sending
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.arrow_upward_rounded, size: 22, color: Colors.white),
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onBrand))
+                  : const Icon(Icons.arrow_upward_rounded, size: 22, color: AppColors.onBrand),
             ),
           ),
         ]),

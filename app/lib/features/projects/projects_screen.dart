@@ -15,7 +15,11 @@ import '../home/home_shell.dart' show homeTab;
 /// delete (client: "jin videos mein kaam kiya hai unki saved progress dikhe,
 /// continue OR delete kar sake warna app size badh jayega").
 class ProjectsScreen extends StatefulWidget {
-  const ProjectsScreen({super.key});
+  const ProjectsScreen({super.key, this.embedded = false});
+
+  /// Shown as the Drafts part of My clips: the list alone, without its own
+  /// page and title.
+  final bool embedded;
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
 }
@@ -34,6 +38,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   void _onTab() {
+    // My clips is tab 2; drafts live there now
     if (homeTab.value == 2 && mounted) _reload();
   }
 
@@ -89,28 +94,33 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     final aspect = (aspectIdx != null && aspectIdx >= 0 && aspectIdx < AspectOption.all.length)
         ? AspectOption.all[aspectIdx].label
         : 'Original';
-    return '$layers ${layers == 1 ? 'layer' : 'layers'} · $aspect · autosaved';
+    return '$layers ${layers == 1 ? 'layer' : 'layers'}, $aspect, saved';
   }
 
   @override
   Widget build(BuildContext context) {
+    final list = _list();
+    if (widget.embedded) return list;
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          const ScreenHeader(
-            title: 'Editor',
-            subtitle: 'Saved but not exported. Autosaved times are in your device timezone.',
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              color: AppColors.brand,
+          const ScreenHeader(title: 'Editor', subtitle: 'Your edits that are saved but not exported yet.'),
+          Expanded(child: list),
+        ]),
+      ),
+    );
+  }
+
+  Widget _list() {
+    return RefreshIndicator(
+              color: AppColors.ink,
               onRefresh: () async => _reload(),
               child: FutureBuilder<List<SavedProject>>(
                 future: _future,
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+                    return const Center(child: CircularProgressIndicator(color: AppColors.ink));
                   }
                   final projects = snap.data ?? [];
                   if (projects.isEmpty) {
@@ -130,7 +140,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     itemBuilder: (context, i) {
                       if (i == projects.length) {
                         return const InfoPanel(
-                          'Each clip appears once. Exported clips move to My Clips → Created and leave this list.',
+                          'Each clip appears once. When you export it, it moves to My Clips.',
                         );
                       }
                       return _projectCard(projects[i]);
@@ -138,10 +148,6 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   );
                 },
               ),
-            ),
-          ),
-        ]),
-      ),
     );
   }
 
@@ -176,15 +182,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               Text(_autosaveStamp(p.updatedAt),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: kMono, fontSize: 11.5, height: 1.3, color: AppColors.brand)),
+                  style: const TextStyle(fontFamily: kSans, fontSize: 12, height: 1.3, color: AppColors.inkMuted)),
               const SizedBox(height: 4),
               Text(_summary(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodySmall),
             ]),
           ),
         ]),
-        const SizedBox(height: 12),
-        const Divider(height: 1, thickness: 1, color: AppColors.line),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(children: [
           Expanded(child: _continueBtn(p)),
           const SizedBox(width: 10),
@@ -207,9 +211,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             height: 40,
             alignment: Alignment.center,
             child: const Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.edit_outlined, size: 16, color: Colors.white),
+              Icon(Icons.edit_outlined, size: 16, color: AppColors.onBrand),
               SizedBox(width: 8),
-              Text('Continue editing', style: TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),
+              Text('Continue editing', style: TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.onBrand)),
             ]),
           ),
         ),

@@ -133,65 +133,49 @@ class _CreatorTabBar extends StatelessWidget {
   final VoidCallback onUpload;
 
   static const _items = [
-    (Icons.space_dashboard_outlined, Icons.space_dashboard_rounded, 'Studio'),
+    (Icons.home_outlined, Icons.home_rounded, 'Studio'),
     (Icons.video_library_outlined, Icons.video_library_rounded, 'Uploads'),
     (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, 'Earnings'),
-    (Icons.person_outline_rounded, Icons.person_rounded, 'Account'),
+    (Icons.person_outline_rounded, Icons.person_rounded, 'You'),
   ];
 
-  Widget _tab(int i) {
-    final on = index == i;
-    final c = on ? AppColors.brandLight : AppColors.inkFaint;
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+  Widget _tab(int i) => DockTab(
+        icon: _items[i].$1,
+        activeIcon: _items[i].$2,
+        label: _items[i].$3,
+        selected: index == i,
         onTap: () => onSelect(i),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(on ? _items[i].$2 : _items[i].$1, size: 20, color: c),
-          const SizedBox(height: 6),
-          Text(_items[i].$3, style: T.tab.copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: c)),
-        ]),
-      ),
-    );
-  }
+      );
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(color: AppColors.bg, border: Border(top: BorderSide(color: AppColors.line))),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
-          child: Row(children: [
+    return Dock(children: [
             _tab(0),
             _tab(1),
+            // uploading is what a creator does, so it is the button in the middle
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onUpload,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 46,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: AppColors.brand,
-                      borderRadius: BorderRadius.circular(R.inner),
-                      boxShadow: [BoxShadow(color: AppColors.brand.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))],
+              // heightFactor 1: a bare Center grows to the full height it is
+              // offered, and in a bottom bar that is the whole screen
+              child: Center(
+                heightFactor: 1,
+                child: Semantics(
+                  button: true,
+                  label: 'Upload a clip',
+                  child: Material(
+                    color: AppColors.ink,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onUpload,
+                      child: const SizedBox(width: 52, height: 52, child: Icon(Icons.add_rounded, size: 28, color: AppColors.bg)),
                     ),
-                    child: const Icon(Icons.add_rounded, size: 22, color: Colors.white),
                   ),
-                  const SizedBox(height: 5),
-                  Text('Upload', style: T.tab.copyWith(fontWeight: FontWeight.w600, color: AppColors.ink)),
-                ]),
+                ),
               ),
             ),
             _tab(2),
             _tab(3),
-          ]),
-        ),
-      ),
-    );
+          ]);
   }
 }
 
@@ -218,20 +202,14 @@ class _StudioTab extends StatelessWidget {
     final name = (context.watch<AuthController>().user?.name ?? '').trim();
     final first = name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
     return RefreshIndicator(
-      color: AppColors.brand,
+      color: AppColors.ink,
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
         children: [
           Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('CREATOR STUDIO', style: T.eyebrow),
-                const SizedBox(height: 10),
-                Text(first.isEmpty ? 'Your studio' : 'Hi, $first', style: T.screenTitle),
-              ]),
-            ),
+            Expanded(child: Text(first.isEmpty ? 'Your studio' : 'Hi, $first', style: T.screenTitle)),
             CircleIconBtn(Icons.notifications_none_rounded, iconSize: 20, onTap: () => context.push('/notifications')),
           ]),
           const SizedBox(height: 18),
@@ -242,7 +220,7 @@ class _StudioTab extends StatelessWidget {
             future: uploads,
             builder: (context, snap) {
               if (snap.connectionState == ConnectionState.waiting) {
-                return const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator(color: AppColors.brand)));
+                return const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator(color: AppColors.ink)));
               }
               if (snap.hasError) {
                 return Padding(padding: const EdgeInsets.only(top: 20), child: _RetryPanel("Couldn't load your clips.", onRetry: onRefresh));
@@ -306,64 +284,69 @@ class _BalanceCard extends StatelessWidget {
         if (snap.connectionState == ConnectionState.waiting) {
           return Container(
             height: 196,
-            decoration: _violet,
-            child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+            decoration: _card,
+            child: const Center(child: CircularProgressIndicator(color: AppColors.ink)),
           );
         }
         if (snap.hasError) return _RetryPanel("Couldn't load your balance.", onRetry: onRetry);
         final e = snap.data ?? const {};
         final available = (e['available'] as num?)?.toDouble() ?? 0;
-        Widget stat(String label, String value) => Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: kMono, fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.inkDark)),
-                const SizedBox(height: 6),
-                Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 11.5, color: AppColors.mutDark)),
-              ]),
+        Widget stat(String label, String value, {bool first = false}) => Expanded(
+              child: Container(
+                padding: EdgeInsets.only(left: first ? 0 : 12),
+                decoration: first ? null : const BoxDecoration(border: Border(left: BorderSide(color: AppColors.line))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontFamily: kSans, fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                  const SizedBox(height: 2),
+                  Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 13, color: AppColors.inkMuted)),
+                ]),
+              ),
             );
         return Container(
-          padding: const EdgeInsets.all(18),
-          decoration: _violet,
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+          decoration: _card,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Available to withdraw', style: TextStyle(fontFamily: kSans, fontSize: 12, color: AppColors.mutDark)),
-            const SizedBox(height: 8),
-            Text(_usd(available), style: const TextStyle(fontFamily: kSans, fontSize: 38, height: 1.0, fontWeight: FontWeight.w600, letterSpacing: -1.4, color: Colors.white)),
-            const SizedBox(height: 18),
-            Row(children: [
-              stat('Earned', _usd(e['earned'])),
-              stat('Downloads', '${e['downloads'] ?? 0}'),
-              stat('In payout', _usd(e['pending'])),
-            ]),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: FilledButton.icon(
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Ready to withdraw', style: TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.inkMuted)),
+                  const SizedBox(height: 4),
+                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(_usd(available), style: T.bigNumber)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.brandPressed,
-                  disabledBackgroundColor: Colors.white.withValues(alpha: 0.18),
-                  disabledForegroundColor: Colors.white70,
-                  minimumSize: const Size.fromHeight(46),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.button)),
+                  backgroundColor: AppColors.ink,
+                  foregroundColor: AppColors.bg,
+                  disabledBackgroundColor: AppColors.bgAlt,
+                  disabledForegroundColor: AppColors.inkFaint,
+                  minimumSize: const Size(0, 46),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.inner)),
+                  textStyle: const TextStyle(fontFamily: kSans, fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 onPressed: available > 0 ? () => onWithdraw(available) : null,
-                icon: const Icon(Icons.payments_rounded, size: 18),
-                label: Text(available > 0 ? 'Withdraw' : 'Nothing to withdraw yet',
-                    style: const TextStyle(fontFamily: kSans, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                child: const Text('Withdraw'),
               ),
-            ),
+            ]),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Row(children: [
+              stat('earned', _usd(e['earned']), first: true),
+              stat('downloads', '${e['downloads'] ?? 0}'),
+              stat('in payout', _usd(e['pending'])),
+            ]),
           ]),
         );
       },
     );
   }
 
-  static final _violet = BoxDecoration(
-    gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF6B54C9), Color(0xFF4A38A6)]),
-    borderRadius: BorderRadius.circular(R.large),
-    boxShadow: [BoxShadow(color: AppColors.brand.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8))],
-  );
+  // a card like the others: the money is the headline, not the decoration
+  static final _card = BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(R.large));
 }
 
 class _UploadCta extends StatelessWidget {
@@ -373,32 +356,29 @@ class _UploadCta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.brandTint,
+      color: AppColors.brand,
       borderRadius: BorderRadius.circular(R.large),
       child: InkWell(
         borderRadius: BorderRadius.circular(R.large),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(R.large), border: Border.all(color: AppColors.brandBorder)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
           child: Row(children: [
             Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(R.inner)),
-              child: const Icon(Icons.add_rounded, size: 28, color: Colors.white),
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(color: AppColors.bg, shape: BoxShape.circle),
+              child: const Icon(Icons.add_rounded, size: 24, color: AppColors.ink),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             const Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('Upload a new clip', style: T.cardTitle),
-                SizedBox(height: 4),
-                Text('Video, subtitles and your mark. It goes live once it is approved.',
-                    style: TextStyle(fontFamily: kSans, fontSize: 12.5, height: 1.4, color: AppColors.brandInk)),
+                Text('Upload a clip', style: TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.onBrand)),
+                SizedBox(height: 2),
+                Text('Video, subtitles and your mark', style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onBrand)),
               ]),
             ),
-            const SizedBox(width: 6),
-            const Icon(Icons.chevron_right_rounded, color: AppColors.brandInk),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.onBrand),
           ]),
         ),
       ),
@@ -450,7 +430,7 @@ class _UploadsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: AppColors.brand,
+      color: AppColors.ink,
       onRefresh: onRefresh,
       child: FutureBuilder<List<Clip>>(
         future: uploads,
@@ -473,7 +453,7 @@ class _UploadsTab extends StatelessWidget {
               ]),
               const SizedBox(height: 16),
               if (snap.connectionState == ConnectionState.waiting)
-                const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: AppColors.brand)))
+                const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: AppColors.ink)))
               else if (snap.hasError)
                 _RetryPanel("Couldn't load your clips.", onRetry: onRefresh)
               else ...[
@@ -525,7 +505,7 @@ class _ClipRow extends StatelessWidget {
       c.category ?? c.genre ?? 'Uncategorised',
       if ((c.durationSec ?? 0) > 0) c.durationLabel,
       if (live) '${c.downloads} download${c.downloads == 1 ? '' : 's'}',
-    ].join(' · ');
+    ].join(', ');
     final note = live ? null : c.reviewNote;
     return DesignCard(
       padding: const EdgeInsets.all(10),
@@ -548,14 +528,16 @@ class _ClipRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(top: 3),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.cardTitle),
-              const SizedBox(height: 6),
+              Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.cardTitle),
+              const SizedBox(height: 8),
+              _Progress(c.status),
+              const SizedBox(height: 7),
               Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodySmall),
               if (note != null && note.trim().isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text('“${note.trim()}”', maxLines: 2, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontFamily: kSans, fontSize: 12, height: 1.35, fontStyle: FontStyle.italic,
-                        color: c.status == 'rejected' ? AppColors.errTextDark : AppColors.warnText)),
+                        color: c.status == 'rejected' ? AppColors.errText : AppColors.warnText)),
               ],
             ]),
           ),
@@ -569,10 +551,34 @@ class _ClipRow extends StatelessWidget {
   static StatusPill _statusPill(String? s) => switch (s) {
         'approved' => StatusPill.ok('Live'),
         'pending' || null => StatusPill.warn('In review'),
-        'changes' => const StatusPill('Changes', AppColors.brandTint, AppColors.brandInk),
+        'changes' => StatusPill.warn('Changes'),
         'rejected' => StatusPill.err('Rejected'),
         _ => StatusPill.neutral(s),
       };
+}
+
+/// Uploaded, checked, live - where a clip is on its way to customers, as
+/// three steps rather than a word to decode.
+class _Progress extends StatelessWidget {
+  const _Progress(this.status);
+  final String? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (done, last) = switch (status) {
+      'approved' => (3, AppColors.okIcon),
+      'changes' => (3, AppColors.warnIcon),
+      'rejected' => (3, AppColors.errText),
+      _ => (1, AppColors.okIcon), // uploaded, being checked
+    };
+    Color seg(int i) => i < done ? (i == 2 ? last : AppColors.okIcon) : AppColors.bgAlt;
+    return Row(children: [
+      for (var i = 0; i < 3; i++) ...[
+        if (i > 0) const SizedBox(width: 4),
+        Expanded(child: Container(height: 4, decoration: BoxDecoration(color: seg(i), borderRadius: BorderRadius.circular(2)))),
+      ],
+    ]);
+  }
 }
 
 class _ThumbPlaceholder extends StatelessWidget {
@@ -596,7 +602,7 @@ class _EarningsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: AppColors.brand,
+      color: AppColors.ink,
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -635,7 +641,7 @@ class _EarningsTab extends StatelessWidget {
             future: payouts,
             builder: (context, snap) {
               if (snap.connectionState == ConnectionState.waiting) {
-                return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(color: AppColors.brand)));
+                return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(color: AppColors.ink)));
               }
               if (snap.hasError) return _RetryPanel("Couldn't load your payouts.", onRetry: onRefresh);
               final list = snap.data ?? const [];

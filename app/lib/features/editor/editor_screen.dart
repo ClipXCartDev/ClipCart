@@ -8,14 +8,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderStack;
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback, SystemUiOverlayStyle;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/runtime_config.dart';
-import '../../core/theme.dart' show AppColors;
+import '../../core/theme.dart' show EdColors, buildStageTheme, kStageOverlay, kSans;
 import '../../core/ui_kit.dart' show GlassPlayButton;
 import '../../models/caption_preset.dart';
 import '../../services/caption_preset_service.dart';
@@ -36,13 +36,14 @@ import '../../services/layout_template_service.dart';
 import '../../services/project_store.dart';
 import '../../services/sticker_service.dart';
 import '../../services/text_render.dart';
+import '../../widgets/fun_fx.dart';
 import '../../widgets/primary_button.dart';
 
 // Editor warm-paper light chrome (v3 spec §12) — the app's warm-paper theme.
-const _kBg = AppColors.bg;            // #FCFAF6 canvas backdrop / top bar
-const _kPanel = AppColors.surfaceHover; // #F7F5F1 control panels / bottom sheets
-const _kChip = AppColors.bgAlt;       // #EFECE5 raised tool tiles / fields
-const _kAccent = AppColors.brand;     // #684FC8 brand primary
+const _kBg = EdColors.bg;            // #FCFAF6 canvas backdrop / top bar
+const _kPanel = EdColors.surfaceHover; // #F7F5F1 control panels / bottom sheets
+const _kChip = EdColors.bgAlt;       // #EFECE5 raised tool tiles / fields
+const _kAccent = EdColors.brand;     // subtitle yellow; black on it
 
 /// Pro layers editor: draggable / pinch-scalable / rotatable overlays on a dark
 /// canvas, scrubbable timeline with trim, undo/redo, aspect crop, on-device export.
@@ -258,7 +259,8 @@ class _EditorScreenState extends State<EditorScreen> {
           restored.defaultFontPath = _project!.defaultFontPath;
           restored.duration = _project!.duration;
           if (restored.authoredShort <= 0) restored.authoredShort = _project!.authoredShort;
-          setState(() => _project = restored);
+          // it is already on disk: say when, instead of a "Saving…" that never ends
+          setState(() { _project = restored; _lastSaved = saved.updatedAt; });
         }
         _error = null;
       } catch (_) {
@@ -297,10 +299,12 @@ class _EditorScreenState extends State<EditorScreen> {
             restored.duration = _project!.duration;
             if (restored.authoredShort <= 0) restored.authoredShort = _project!.authoredShort;
             setState(() => _project = restored);
-          } else if (widget.clip!.overlays != null) {
-            // First time editing this clip: load the creator's overlays over the
-            // raw video — rendered, not burned (the customer edits; export burns).
-            await _applyCreatorOverlays(widget.clip!.overlays!);
+          } else {
+            if (widget.clip!.overlays != null) {
+              // First time editing this clip: load the creator's overlays over the
+              // raw video — rendered, not burned (the customer edits; export burns).
+              await _applyCreatorOverlays(widget.clip!.overlays!);
+            }
           }
           _projectId = stableId; // all saves target the one stable file for this clip
           // persist under the stable id before pruning
@@ -856,7 +860,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -867,11 +871,11 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
                 Row(children: [
-                  const Text('Font', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                  const Text('Font', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                   const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.of(context).maybePop(),
-                    child: const Text('Done', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600)),
+                    child: const Text('Done', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600)),
                   ),
                   TextButton.icon(
                     onPressed: () async {
@@ -921,14 +925,14 @@ class _EditorScreenState extends State<EditorScreen> {
         decoration: BoxDecoration(
           color: _kChip,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? _kAccent : AppColors.line, width: selected ? 2 : 1),
+          border: Border.all(color: selected ? _kAccent : EdColors.line, width: selected ? 2 : 1),
         ),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text('Aa', style: TextStyle(fontFamily: family, color: AppColors.ink, fontSize: 26, fontWeight: FontWeight.w600)),
+          Text('Aa', style: TextStyle(fontFamily: family, color: EdColors.ink, fontSize: 26, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: selected ? _kAccent : AppColors.inkMuted, fontSize: 10, fontWeight: FontWeight.w500)),
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: selected ? _kAccent : EdColors.inkMuted, fontSize: 10, fontWeight: FontWeight.w500)),
           ),
         ]),
       ),
@@ -948,7 +952,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -957,7 +961,7 @@ class _EditorScreenState extends State<EditorScreen> {
               padding: EdgeInsets.fromLTRB(18, 10, 18, 18 + MediaQuery.of(context).viewPadding.bottom),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
-                const Text('Adjust', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Adjust', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 14),
                 Wrap(spacing: 10, runSpacing: 10, children: [
                   _adjToggle('B', s.bold, () { snap(); setSheet(() { s.bold = !s.bold; setState(() {}); }); }, bold: true),
@@ -994,7 +998,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   const Spacer(flex: 2),
                 ]),
                 const SizedBox(height: 4),
-                Align(alignment: Alignment.centerLeft, child: Text('Text shows from ${s.start.toStringAsFixed(1)}s to ${s.end.toStringAsFixed(1)}s', style: const TextStyle(color: AppColors.inkMuted, fontSize: 11, fontFamily: 'IBMPlexMono'))),
+                Align(alignment: Alignment.centerLeft, child: Text('Text shows from ${s.start.toStringAsFixed(1)}s to ${s.end.toStringAsFixed(1)}s', style: const TextStyle(color: EdColors.inkMuted, fontSize: 11, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
                 const SizedBox(height: 12),
                 SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', icon: Icons.check, onPressed: () => Navigator.pop(context))),
               ]),
@@ -1009,9 +1013,9 @@ class _EditorScreenState extends State<EditorScreen> {
         onTap: onTap,
         child: Container(
           width: 46, height: 40,
-          decoration: BoxDecoration(color: on ? AppColors.brandTint : _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? _kAccent : AppColors.line)),
+          decoration: BoxDecoration(color: on ? EdColors.brandTint : _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? _kAccent : EdColors.line)),
           alignment: Alignment.center,
-          child: Text(label, style: TextStyle(color: on ? _kAccent : AppColors.ink, fontSize: 18, fontWeight: FontWeight.w600, fontStyle: italic ? FontStyle.italic : FontStyle.normal)),
+          child: Text(label, style: TextStyle(color: on ? _kAccent : EdColors.ink, fontSize: 18, fontWeight: FontWeight.w600, fontStyle: italic ? FontStyle.italic : FontStyle.normal)),
         ),
       );
 
@@ -1019,34 +1023,34 @@ class _EditorScreenState extends State<EditorScreen> {
         onTap: onTap,
         child: Container(
           height: 40, padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(color: on ? AppColors.brandTint : _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? _kAccent : AppColors.line)),
+          decoration: BoxDecoration(color: on ? EdColors.brandTint : _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? _kAccent : EdColors.line)),
           alignment: Alignment.center,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 16, color: on ? _kAccent : AppColors.ink), const SizedBox(width: 6), Text(label, style: TextStyle(color: on ? _kAccent : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13))]),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 16, color: on ? _kAccent : EdColors.ink), const SizedBox(width: 6), Text(label, style: TextStyle(color: on ? _kAccent : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13))]),
         ),
       );
 
   /// A slider whose number reads as a percentage. "1.2x" is a developer's way
   /// of saying 120%, and the client asked for the one people use.
   Widget _fadeRowPercent(String label, double value, double min, double max, ValueChanged<double> onChanged) => Row(children: [
-        SizedBox(width: 108, child: Text(label, style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
+        SizedBox(width: 96, child: Text(label, style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
         Expanded(
           child: SliderTheme(
-            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: AppColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
+            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: EdColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5), overlayShape: const RoundSliderOverlayShape(overlayRadius: 16)),
             child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: onChanged),
           ),
         ),
-        SizedBox(width: 52, child: Text('${(value * 100).round()}%', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 12, fontFamily: 'IBMPlexMono'))),
+        SizedBox(width: 52, child: Text('${(value * 100).round()}%', textAlign: TextAlign.right, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
       ]);
 
   Widget _fadeRowGeneric(String label, double value, double min, double max, ValueChanged<double> onChanged, {String suffix = ''}) => Row(children: [
-        SizedBox(width: 108, child: Text(label, style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
+        SizedBox(width: 108, child: Text(label, style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
         Expanded(
           child: SliderTheme(
-            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: AppColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
+            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: EdColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5), overlayShape: const RoundSliderOverlayShape(overlayRadius: 16)),
             child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: onChanged),
           ),
         ),
-        SizedBox(width: 46, child: Text('${value.toStringAsFixed(1)}$suffix', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: 'IBMPlexMono'))),
+        SizedBox(width: 52, child: Text('${value.toStringAsFixed(1)}$suffix', textAlign: TextAlign.right, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
       ]);
 
   // ---------- layers panel (CapCut-style: reorder z, select, hide, delete) ----------
@@ -1100,23 +1104,23 @@ class _EditorScreenState extends State<EditorScreen> {
             decoration: BoxDecoration(
               color: _kChip,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.line),
+              border: Border.all(color: EdColors.line),
             ),
             child: ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               horizontalTitleGap: 12,
-              leading: Icon(k.$3, color: allHidden ? AppColors.inkFaint : _kAccent, size: 24),
+              leading: Icon(k.$3, color: allHidden ? EdColors.inkFaint : _kAccent, size: 24),
               title: Text(k.$2,
-                  style: TextStyle(color: allHidden ? AppColors.inkFaint : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
+                  style: TextStyle(color: allHidden ? EdColors.inkFaint : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
               subtitle: Text(items.length == 1 ? '1 layer' : '${items.length} layers',
-                  style: const TextStyle(color: AppColors.inkFaint, fontSize: 11, fontFamily: 'IBMPlexMono')),
+                  style: const TextStyle(color: EdColors.inkFaint, fontSize: 11, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
               onTap: () => setSheet(() {
                 openKind = k.$1;
                 sel.clear();
               }),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                _layerIconBtn(allHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded, AppColors.inkMuted, () {
+                _layerIconBtn(allHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded, EdColors.inkMuted, () {
                   _snapshot();
                   setState(() {
                     for (final it in items) {
@@ -1125,7 +1129,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   });
                   setSheet(() {});
                 }),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.chevron, size: 22),
+                const Icon(Icons.chevron_right_rounded, color: EdColors.chevron, size: 22),
               ]),
             ),
           );
@@ -1140,9 +1144,9 @@ class _EditorScreenState extends State<EditorScreen> {
             key: isLogo ? const ValueKey('logo') : ObjectKey(it),
             margin: const EdgeInsets.symmetric(vertical: 4),
             decoration: BoxDecoration(
-              color: selected ? AppColors.brandTint : _kChip,
+              color: selected ? EdColors.brandTint : _kChip,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: selected ? _kAccent : AppColors.line),
+              border: Border.all(color: selected ? _kAccent : EdColors.line),
             ),
             child: ListTile(
               dense: true,
@@ -1150,14 +1154,14 @@ class _EditorScreenState extends State<EditorScreen> {
               horizontalTitleGap: 10,
               leading: selectMode
                   ? Icon(sel.contains(it) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      color: sel.contains(it) ? _kAccent : AppColors.inkFaint, size: 26)
+                      color: sel.contains(it) ? _kAccent : EdColors.inkFaint, size: 26)
                   : _layerThumb(it, size: 38, selected: selected),
               title: Text(_layerName(it),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: hidden ? AppColors.inkFaint : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
+                  style: TextStyle(color: hidden ? EdColors.inkFaint : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
               subtitle: Text(_layerDurLabel(it),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.inkFaint, fontSize: 11, fontFamily: 'IBMPlexMono')),
+                  style: const TextStyle(color: EdColors.inkFaint, fontSize: 11, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
               onTap: () {
                 if (selectMode) {
                   setSheet(() => sel.contains(it) ? sel.remove(it) : sel.add(it));
@@ -1167,12 +1171,12 @@ class _EditorScreenState extends State<EditorScreen> {
                 Navigator.pop(context);
               },
               trailing: selectMode ? null : Row(mainAxisSize: MainAxisSize.min, children: [
-                _layerIconBtn(hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded, AppColors.inkMuted, () { _toggleVis(it); setSheet(() {}); }),
-                _layerIconBtn(locked ? Icons.lock_rounded : Icons.lock_open_rounded, locked ? _kAccent : AppColors.inkMuted, () { _toggleLock(it); setSheet(() {}); }),
-                if (!isLogo) _layerIconBtn(Icons.copy_rounded, AppColors.inkMuted, () { _duplicateLayer(it); setSheet(() {}); }),
-                _layerIconBtn(Icons.delete_outline_rounded, AppColors.err, () { _deleteLayer(it); setSheet(() {}); }),
+                _layerIconBtn(hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded, EdColors.inkMuted, () { _toggleVis(it); setSheet(() {}); }),
+                _layerIconBtn(locked ? Icons.lock_rounded : Icons.lock_open_rounded, locked ? _kAccent : EdColors.inkMuted, () { _toggleLock(it); setSheet(() {}); }),
+                if (!isLogo) _layerIconBtn(Icons.copy_rounded, EdColors.inkMuted, () { _duplicateLayer(it); setSheet(() {}); }),
+                _layerIconBtn(Icons.delete_outline_rounded, EdColors.err, () { _deleteLayer(it); setSheet(() {}); }),
                 const SizedBox(width: 1),
-                const Icon(Icons.drag_handle_rounded, color: AppColors.chevron, size: 20),
+                const Icon(Icons.drag_handle_rounded, color: EdColors.chevron, size: 20),
               ]),
             ),
           );
@@ -1183,7 +1187,7 @@ class _EditorScreenState extends State<EditorScreen> {
         final kindLabel = kind?.$2 ?? 'Layers';
 
         return Container(
-          decoration: const BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
           padding: EdgeInsets.fromLTRB(14, 10, 14, 16 + MediaQuery.of(context).viewPadding.bottom),
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1199,13 +1203,13 @@ class _EditorScreenState extends State<EditorScreen> {
                   }),
                   child: const Padding(
                     padding: EdgeInsets.only(right: 6, top: 2, bottom: 2),
-                    child: Icon(Icons.arrow_back_rounded, size: 20, color: AppColors.ink),
+                    child: Icon(Icons.arrow_back_rounded, size: 20, color: EdColors.ink),
                   ),
                 ),
-              Text(kindLabel, style: const TextStyle(color: AppColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+              Text(kindLabel, style: const TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
               if (inKind) ...[
                 const SizedBox(width: 8),
-                Text('${shown.length}', style: const TextStyle(color: AppColors.inkFaint, fontSize: 13, fontFamily: 'IBMPlexMono')),
+                Text('${shown.length}', style: const TextStyle(color: EdColors.inkFaint, fontSize: 13, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
               ],
               const Spacer(),
               // Caption timing lives here rather than in the text panel's tabs,
@@ -1251,7 +1255,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         if (!widget.isAuthoring)
                           (Icons.image_outlined, 'Logo', () { Navigator.pop(context); _addLogo(); }, false),
                         (Icons.emoji_emotions_outlined, 'Emoji', () { Navigator.pop(context); _openEmojiPicker(); }, false),
-                        (Icons.auto_awesome_motion, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
+                        (Icons.add_photo_alternate_outlined, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
                         (Icons.alternate_email_rounded, 'Handle', () { Navigator.pop(context); _addUsername(); }, false),
                         (Icons.campaign_rounded, 'CTA', () { Navigator.pop(context); _addCta(); }, false),
                         (Icons.movie_filter_rounded, 'Outro', () { Navigator.pop(context); _addEndingScreen(); }, false),
@@ -1263,15 +1267,15 @@ class _EditorScreenState extends State<EditorScreen> {
                     ],
                   ),
                 ),
-              const Divider(height: 20, color: AppColors.line),
+              const Divider(height: 20, color: EdColors.line),
             ],
             const SizedBox(height: 8),
             if (!inKind && totalLayers == 0)
-              const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No layers yet.\nAdd text or a logo.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.inkMuted))))
+              const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No layers yet.\nAdd text or a logo.', textAlign: TextAlign.center, style: TextStyle(color: EdColors.inkMuted))))
             else if (!inKind)
               Flexible(child: ListView(shrinkWrap: true, children: [for (final k in present) kindRow(k)]))
             else if (shown.isEmpty)
-              Padding(padding: const EdgeInsets.all(28), child: Center(child: Text('No $kindLabel layers yet.', style: const TextStyle(color: AppColors.inkMuted))))
+              Padding(padding: const EdgeInsets.all(28), child: Center(child: Text('No $kindLabel layers yet.', style: const TextStyle(color: EdColors.inkMuted))))
             else
               Flexible(
                 child: ReorderableListView(
@@ -1329,7 +1333,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     });
                     setSheet(() {});
                   },
-                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.ink, side: const BorderSide(color: AppColors.line), padding: const EdgeInsets.symmetric(vertical: 12)),
+                  style: OutlinedButton.styleFrom(foregroundColor: EdColors.ink, side: const BorderSide(color: EdColors.line), padding: const EdgeInsets.symmetric(vertical: 12)),
                   icon: const Icon(Icons.visibility_off_rounded, size: 18),
                   label: const Text('Hide/Show'),
                 )),
@@ -1352,7 +1356,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     });
                     setSheet(() { sel.clear(); selectMode = false; });
                   },
-                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.errText, side: const BorderSide(color: AppColors.errBg), padding: const EdgeInsets.symmetric(vertical: 12)),
+                  style: OutlinedButton.styleFrom(foregroundColor: EdColors.errText, side: const BorderSide(color: EdColors.errBg), padding: const EdgeInsets.symmetric(vertical: 12)),
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   label: Text('Delete (${sel.length})'),
                 )),
@@ -1405,20 +1409,20 @@ class _EditorScreenState extends State<EditorScreen> {
             _ghostChip(
               onTap: () async { _textFocus.unfocus(); await _openFontPicker(); if (mounted && _typing) WidgetsBinding.instance.addPostFrameCallback((_) => _textFocus.requestFocus()); },
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Aa', style: TextStyle(fontFamily: s?.fontFamily, color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
+                Text('Aa', style: TextStyle(fontFamily: s?.fontFamily, color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
                 const SizedBox(width: 3),
-                const Icon(Icons.expand_more_rounded, size: 13, color: AppColors.inkFaint),
+                const Icon(Icons.expand_more_rounded, size: 13, color: EdColors.inkFaint),
               ]),
             ),
             _chipDivider(),
             // size steppers (client asked for text size adjust while typing)
             _ghostChip(
               onTap: () { if (s != null) setState(() => s.scale = (s.scale - 0.15).clamp(0.4, 4.0)); },
-              child: const Text('A−', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
+              child: const Text('A−', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
             ),
             _ghostChip(
               onTap: () { if (s != null) setState(() => s.scale = (s.scale + 0.15).clamp(0.4, 4.0)); },
-              child: const Text('A+', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
+              child: const Text('A+', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
             ),
             _chipDivider(),
             for (final p in context.watch<CaptionPresetService>().all.take(8)) _presetChip(s, p),
@@ -1432,7 +1436,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   alignment: Alignment.center,
                   child: Container(
                     width: 20, height: 20,
-                    decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: s?.color == c ? _kAccent : AppColors.line, width: s?.color == c ? 2.5 : 1)),
+                    decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: s?.color == c ? _kAccent : EdColors.line, width: s?.color == c ? 2.5 : 1)),
                   ),
                 ),
               ),
@@ -1456,16 +1460,16 @@ class _EditorScreenState extends State<EditorScreen> {
               maxLines: 4,
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
-              style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w500, fontSize: 14),
+              style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w500, fontSize: 14),
               cursorColor: _kAccent,
               onChanged: (v) => setState(() => s?.text = v),
               decoration: InputDecoration(
                 hintText: 'Type your text…  (Enter = new line)',
-                hintStyle: const TextStyle(color: AppColors.inkFaint, fontSize: 14),
-                filled: true, fillColor: AppColors.surface, isDense: true,
+                hintStyle: const TextStyle(color: EdColors.inkFaint, fontSize: 14),
+                filled: true, fillColor: EdColors.surface, isDense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _kAccent, width: 1.5)),
               ),
             ),
@@ -1476,7 +1480,7 @@ class _EditorScreenState extends State<EditorScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(color: _kAccent, borderRadius: BorderRadius.circular(10)),
-              child: const Text('Done', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
+              child: const Text('Done', style: TextStyle(color: EdColors.onBrand, fontWeight: FontWeight.w700, fontSize: 13.5)),
             ),
           ),
         ]),
@@ -1492,7 +1496,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -1500,7 +1504,7 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(18, 10, 18, 18 + MediaQuery.of(context).viewPadding.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Logo position & size', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+              const Text('Logo position & size', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
               const SizedBox(height: 14),
               Row(children: [
                 Expanded(child: _NumField(label: 'X %', value: p.logoDx * 100, min: 0, max: 100, onChanged: (v) { snap(); setSheet(() { p.logoDx = (v / 100).clamp(0.0, 1.0); setState(() {}); }); })),
@@ -1512,7 +1516,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 Expanded(child: _NumField(label: 'Angle°', value: p.logoRotation * 180 / math.pi, min: -180, max: 180, onChanged: (v) { snap(); setSheet(() { p.logoRotation = v * math.pi / 180; setState(() {}); }); })),
               ]),
               const SizedBox(height: 8),
-              const Text('Or just drag the logo on the canvas.', style: TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              const Text('Or just drag the logo on the canvas.', style: TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 14),
               SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', icon: Icons.check, onPressed: () => Navigator.pop(context))),
             ]),
@@ -1534,7 +1538,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final handleCtl = TextEditingController(text: kit.handle ?? '');
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
@@ -1546,14 +1550,14 @@ class _EditorScreenState extends State<EditorScreen> {
               Row(children: [
                 const Icon(Icons.palette_rounded, color: _kAccent, size: 20),
                 const SizedBox(width: 8),
-                const Text('Brand Kit', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Brand Kit', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const Spacer(),
                 TextButton(onPressed: () async { await bk.saveKit(kit); if (context.mounted) Navigator.pop(context); }, child: const Text('Save', style: TextStyle(color: _kAccent, fontWeight: FontWeight.w600))),
               ]),
-              Text('Save your colors, font & logo once — apply to any clip in a tap.', style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              Text('Save your colors, font & logo once — apply to any clip in a tap.', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 16),
               // palette
-              const Text('Colors', style: TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              const Text('Colors', style: TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
               const SizedBox(height: 8),
               Wrap(spacing: 10, runSpacing: 10, children: [
                 for (var i = 0; i < kit.colors.length; i++)
@@ -1562,18 +1566,18 @@ class _EditorScreenState extends State<EditorScreen> {
                       final c = await _pickBrandColor(kit.colors[i]);
                       if (c != null) setSheet(() => kit.colors[i] = c);
                     },
-                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: Color(kit.colors[i]), shape: BoxShape.circle, border: Border.all(color: i == 0 ? _kAccent : AppColors.line, width: i == 0 ? 3 : 1))),
+                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: Color(kit.colors[i]), shape: BoxShape.circle, border: Border.all(color: i == 0 ? _kAccent : EdColors.line, width: i == 0 ? 3 : 1))),
                   ),
                 if (kit.colors.length < 4)
                   GestureDetector(
                     onTap: () => setSheet(() => kit.colors.add(0xFF12B76A)),
-                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: _kChip, shape: BoxShape.circle, border: Border.all(color: AppColors.line)), child: const Icon(Icons.add, color: AppColors.inkMuted, size: 20)),
+                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: _kChip, shape: BoxShape.circle, border: Border.all(color: EdColors.line)), child: const Icon(Icons.add, color: EdColors.inkMuted, size: 20)),
                   ),
               ]),
               const SizedBox(height: 16),
               // font
               Row(children: [
-                const Text('Font', style: TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+                const Text('Font', style: TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: SizedBox(
@@ -1586,8 +1590,8 @@ class _EditorScreenState extends State<EditorScreen> {
                             margin: const EdgeInsets.only(right: 8),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(color: kit.fontFamily == f.family ? _kAccent : _kChip, borderRadius: BorderRadius.circular(9), border: Border.all(color: kit.fontFamily == f.family ? _kAccent : AppColors.line)),
-                            child: Text('Aa', style: TextStyle(fontFamily: f.family, color: kit.fontFamily == f.family ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                            decoration: BoxDecoration(color: kit.fontFamily == f.family ? _kAccent : _kChip, borderRadius: BorderRadius.circular(9), border: Border.all(color: kit.fontFamily == f.family ? _kAccent : EdColors.line)),
+                            child: Text('Aa', style: TextStyle(fontFamily: f.family, color: kit.fontFamily == f.family ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                           ),
                         ),
                     ]),
@@ -1597,24 +1601,24 @@ class _EditorScreenState extends State<EditorScreen> {
               const SizedBox(height: 16),
               // logo — a text mark (the page's handle), not an image: matches
               // how the editor's own Logo tool works everywhere else.
-              const Text('Logo · page handle', style: TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              const Text('Logo · page handle', style: TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
               const SizedBox(height: 8),
               TextField(
                 controller: handleCtl,
                 onChanged: (v) => kit.handle = v,
-                style: const TextStyle(color: AppColors.ink, fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(color: EdColors.ink, fontSize: 14, fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   hintText: '@yourpage',
-                  hintStyle: const TextStyle(color: AppColors.inkFaint, fontWeight: FontWeight.w600),
+                  hintStyle: const TextStyle(color: EdColors.inkFaint, fontWeight: FontWeight.w600),
                   filled: true, fillColor: _kChip,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
                   focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _kAccent, width: 1.5)),
                 ),
               ),
               const SizedBox(height: 20),
-              SizedBox(width: double.infinity, child: PrimaryButton(label: 'Apply brand to clip', icon: Icons.auto_fix_high, onPressed: () async { await bk.saveKit(kit); _applyBrand(kit); if (context.mounted) Navigator.pop(context); })),
+              SizedBox(width: double.infinity, child: PrimaryButton(label: 'Apply brand to clip', icon: Icons.check_rounded, onPressed: () async { await bk.saveKit(kit); _applyBrand(kit); if (context.mounted) Navigator.pop(context); })),
             ]),
           ),
         ),
@@ -1627,7 +1631,7 @@ class _EditorScreenState extends State<EditorScreen> {
     const palette = [0xFFFFFFFF, 0xFF000000, 0xFF0E9E6E, 0xFF12B886, 0xFFFFC400, 0xFF12B76A, 0xFF3B9EFF, 0xFF9B5DE5, 0xFF17131F, 0xFF0E9E6E];
     return showModalBottomSheet<int>(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => SafeArea(
         child: Padding(
@@ -1636,7 +1640,7 @@ class _EditorScreenState extends State<EditorScreen> {
             for (final c in palette)
               GestureDetector(
                 onTap: () => Navigator.pop(context, c),
-                child: Container(width: 42, height: 42, decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: c == current ? _kAccent : AppColors.line, width: c == current ? 3 : 1))),
+                child: Container(width: 42, height: 42, decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: c == current ? _kAccent : EdColors.line, width: c == current ? 3 : 1))),
               ),
           ]),
         ),
@@ -1669,13 +1673,13 @@ class _EditorScreenState extends State<EditorScreen> {
     return showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Save template', style: TextStyle(color: AppColors.ink)),
+        backgroundColor: EdColors.surface,
+        title: const Text('Save template', style: TextStyle(color: EdColors.ink)),
         content: TextField(
           controller: ctl, autofocus: true,
-          style: const TextStyle(color: AppColors.ink),
+          style: const TextStyle(color: EdColors.ink),
           cursorColor: _kAccent,
-          decoration: const InputDecoration(hintText: 'Template name', hintStyle: TextStyle(color: AppColors.inkFaint), enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: AppColors.line))),
+          decoration: const InputDecoration(hintText: 'Template name', hintStyle: TextStyle(color: EdColors.inkFaint), enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: EdColors.line))),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -1717,7 +1721,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await svc.ensureLoaded();
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
@@ -1726,9 +1730,9 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Layout templates', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+              const Text('Layout templates', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
               const SizedBox(height: 4),
-              const Text('Save this clip\'s caption layout once, drop it onto any other clip in a tap.', style: TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              const Text('Save this clip\'s caption layout once, drop it onto any other clip in a tap.', style: TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
@@ -1742,14 +1746,14 @@ class _EditorScreenState extends State<EditorScreen> {
                           setSheet(() {});
                           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Template saved')));
                         },
-                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.ink, side: const BorderSide(color: AppColors.line), padding: const EdgeInsets.symmetric(vertical: 13)),
+                  style: OutlinedButton.styleFrom(foregroundColor: EdColors.ink, side: const BorderSide(color: EdColors.line), padding: const EdgeInsets.symmetric(vertical: 13)),
                   icon: const Icon(Icons.save_outlined, size: 17),
                   label: Text(_project!.subtitles.isEmpty ? 'Add text layers first to save one' : 'Save this layout as a template'),
                 ),
               ),
               const SizedBox(height: 16),
               if (svc.templates.isEmpty)
-                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('No saved templates yet.', style: TextStyle(color: AppColors.inkFaint, fontSize: 13)))
+                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('No saved templates yet.', style: TextStyle(color: EdColors.inkFaint, fontSize: 13)))
               else
                 ...svc.templates.map((t) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -1766,13 +1770,13 @@ class _EditorScreenState extends State<EditorScreen> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                                  Text(t.name, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
-                                  Text('${t.subtitles.length} layer${t.subtitles.length == 1 ? '' : 's'}', style: const TextStyle(color: AppColors.inkMuted, fontSize: 11.5)),
+                                  Text(t.name, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
+                                  Text('${t.subtitles.length} layer${t.subtitles.length == 1 ? '' : 's'}', style: const TextStyle(color: EdColors.inkMuted, fontSize: 11.5)),
                                 ]),
                               ),
                               GestureDetector(
                                 onTap: () async { await svc.delete(t.name); setSheet(() {}); },
-                                child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.delete_outline_rounded, size: 19, color: AppColors.inkFaint)),
+                                child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.delete_outline_rounded, size: 19, color: EdColors.inkFaint)),
                               ),
                             ]),
                           ),
@@ -1809,10 +1813,10 @@ class _EditorScreenState extends State<EditorScreen> {
       onLongPress: onLong,
       child: Container(
         decoration: BoxDecoration(
-          color: p.bgEnabled ? Color(p.bgColor) : AppColors.bgAlt,
+          color: p.bgEnabled ? Color(p.bgColor) : EdColors.bgAlt,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: s.fontFamily == p.font ? _kAccent : AppColors.line,
+              color: s.fontFamily == p.font ? _kAccent : EdColors.line,
               width: s.fontFamily == p.font ? 2 : 1),
         ),
         alignment: Alignment.center,
@@ -1850,7 +1854,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -1860,9 +1864,9 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + MediaQuery.of(context).viewPadding.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Styles', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+              const Text('Styles', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
               const SizedBox(height: 4),
-              Text('One-tap caption look. Long-press a saved style to remove.', style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              Text('One-tap caption look. Long-press a saved style to remove.', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 12),
               Flexible(
                 child: GridView.count(
@@ -1879,12 +1883,12 @@ class _EditorScreenState extends State<EditorScreen> {
                         setSheet(() {});
                       },
                       child: Container(
-                        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.line)),
+                        decoration: BoxDecoration(color: EdColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: EdColors.line)),
                         alignment: Alignment.center,
                         child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                           Icon(Icons.add_rounded, color: _kAccent, size: 24),
                           SizedBox(height: 3),
-                          Text('Save current', style: TextStyle(color: AppColors.inkMuted, fontSize: 10, fontWeight: FontWeight.w600)),
+                          Text('Save current', style: TextStyle(color: EdColors.inkMuted, fontSize: 10, fontWeight: FontWeight.w600)),
                         ]),
                       ),
                     ),
@@ -1931,13 +1935,13 @@ class _EditorScreenState extends State<EditorScreen> {
     return showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Save style', style: TextStyle(color: AppColors.ink)),
+        backgroundColor: EdColors.surface,
+        title: const Text('Save style', style: TextStyle(color: EdColors.ink)),
         content: TextField(
           controller: ctl, autofocus: true,
-          style: const TextStyle(color: AppColors.ink),
+          style: const TextStyle(color: EdColors.ink),
           cursorColor: _kAccent,
-          decoration: const InputDecoration(hintText: 'Style name', hintStyle: TextStyle(color: AppColors.inkFaint), enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: AppColors.line))),
+          decoration: const InputDecoration(hintText: 'Style name', hintStyle: TextStyle(color: EdColors.inkFaint), enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: EdColors.line))),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -1955,12 +1959,12 @@ class _EditorScreenState extends State<EditorScreen> {
           margin: const EdgeInsets.only(right: 7),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.line)),
+          decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(8), border: Border.all(color: EdColors.line)),
           child: child,
         ),
       );
 
-  Widget _chipDivider() => Container(width: 1, height: 18, margin: const EdgeInsets.only(right: 9, top: 6), color: AppColors.line);
+  Widget _chipDivider() => Container(width: 1, height: 18, margin: const EdgeInsets.only(right: 9, top: 6), color: EdColors.line);
 
   Widget _presetChip(SubtitleSegment? s, CaptionPreset p) {
     final bg = p.bgEnabled;
@@ -1978,7 +1982,7 @@ class _EditorScreenState extends State<EditorScreen> {
         decoration: BoxDecoration(
           color: bg ? Color(p.bgColor) : _kChip,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.line),
+          border: Border.all(color: EdColors.line),
         ),
         child: Text('Aa', style: TextStyle(
           fontFamily: p.font,
@@ -1995,8 +1999,8 @@ class _EditorScreenState extends State<EditorScreen> {
         onTap: onTap,
         child: Container(
           width: 30, height: 30, margin: const EdgeInsets.only(right: 7),
-          decoration: BoxDecoration(color: on ? _kAccent : _kChip, borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? _kAccent : AppColors.line)),
-          child: Icon(i, size: 15, color: on ? Colors.white : AppColors.ink),
+          decoration: BoxDecoration(color: on ? _kAccent : _kChip, borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? _kAccent : EdColors.line)),
+          child: Icon(i, size: 15, color: on ? EdColors.onBrand : EdColors.ink),
         ),
       );
 
@@ -2045,7 +2049,7 @@ class _EditorScreenState extends State<EditorScreen> {
     ('cta', 'CTA', Icons.campaign_rounded),
     ('outro', 'Outro', Icons.movie_filter_rounded),
     ('emoji', 'Emoji', Icons.emoji_emotions_outlined),
-    ('sticker', 'Stickers', Icons.auto_awesome_motion),
+    ('sticker', 'Stickers', Icons.add_photo_alternate_outlined),
     ('image', 'Logo image', Icons.image_rounded),
   ];
 
@@ -2084,9 +2088,9 @@ class _EditorScreenState extends State<EditorScreen> {
         'handle' => const Color(0xFF2E8BD6),
         'cta' => const Color(0xFF0E9E6E),
         'outro' => const Color(0xFFB2642E),
-        'emoji' || 'sticker' => const Color(0xFF7B61FF),
+        'emoji' || 'sticker' => const Color(0xFFD9A441),
         'image' => const Color(0xFF17A2A2),
-        _ => AppColors.brand,
+        _ => EdColors.brand,
       };
 
   IconData? _layerIcon(Object it) =>
@@ -2168,7 +2172,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
@@ -2183,8 +2187,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     height: 40,
                     margin: const EdgeInsets.symmetric(horizontal: 3),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.line)),
-                    child: Text(label, style: const TextStyle(color: AppColors.ink, fontSize: 13, fontWeight: FontWeight.w600)),
+                    decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: EdColors.line)),
+                    child: Text(label, style: const TextStyle(color: EdColors.ink, fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
                 ),
               );
@@ -2193,16 +2197,16 @@ class _EditorScreenState extends State<EditorScreen> {
               padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
-                const Text('Caption sync', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Caption sync', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 4),
                 const Text('Play the clip and watch a caption. If the whole track runs early or late, shift it all at once; fine-tune a single line below.',
-                    style: TextStyle(color: AppColors.inkMuted, fontSize: 12, height: 1.45)),
+                    style: TextStyle(color: EdColors.inkMuted, fontSize: 12, height: 1.45)),
                 const SizedBox(height: 14),
-                const Text('Shift every caption', style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted, fontWeight: FontWeight.w600)),
+                const Text('Shift every caption', style: TextStyle(fontSize: 11.5, color: EdColors.inkMuted, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 7),
                 Row(children: [nudge('−0.5s', -0.5), nudge('−0.1s', -0.1), nudge('+0.1s', 0.1), nudge('+0.5s', 0.5)]),
                 const SizedBox(height: 16),
-                Text('Each caption  ·  ${subs.length}', style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted, fontWeight: FontWeight.w600)),
+                Text('Each caption  ·  ${subs.length}', style: const TextStyle(fontSize: 11.5, color: EdColors.inkMuted, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 7),
                 Flexible(
                   child: SingleChildScrollView(
@@ -2211,13 +2215,13 @@ class _EditorScreenState extends State<EditorScreen> {
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                          decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.line)),
+                          decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(12), border: Border.all(color: EdColors.line)),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                             Row(children: [
                               Expanded(
                                 child: Text(s.text.isEmpty ? 'Text' : s.text,
                                     maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: AppColors.ink, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                                    style: const TextStyle(color: EdColors.ink, fontSize: 13.5, fontWeight: FontWeight.w600)),
                               ),
                               GestureDetector(
                                 onTap: () { _seek(s.start); setSheet(() {}); },
@@ -2287,7 +2291,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     return Container(
       width: size, height: size, clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: selected ? _kAccent : AppColors.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: selected ? _kAccent : AppColors.line)),
+      decoration: BoxDecoration(color: selected ? _kAccent : EdColors.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: selected ? _kAccent : EdColors.line)),
       child: inner,
     );
   }
@@ -2528,7 +2532,7 @@ class _EditorScreenState extends State<EditorScreen> {
     int tab = 0;
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
@@ -2545,7 +2549,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   padding: EdgeInsets.fromLTRB(14, 10, 14, 10 + MediaQuery.of(context).viewPadding.bottom),
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Center(child: _Grabber()),
-                    const Text('Stickers & emoji', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                    const Text('Stickers & emoji', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                     const SizedBox(height: 10),
                     if (svc.loading && !useR2)
                       const SizedBox(height: 280, child: Center(child: CircularProgressIndicator(color: _kAccent)))
@@ -2560,8 +2564,8 @@ class _EditorScreenState extends State<EditorScreen> {
                               child: Container(
                                 margin: const EdgeInsets.only(right: 8),
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                                decoration: BoxDecoration(color: tab == i ? _kAccent : _kChip, borderRadius: BorderRadius.circular(18), border: Border.all(color: tab == i ? _kAccent : AppColors.line)),
-                                child: Text(cats[i].name, style: TextStyle(color: tab == i ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 12.5)),
+                                decoration: BoxDecoration(color: tab == i ? _kAccent : _kChip, borderRadius: BorderRadius.circular(18), border: Border.all(color: tab == i ? _kAccent : EdColors.line)),
+                                child: Text(cats[i].name, style: TextStyle(color: tab == i ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12.5)),
                               ),
                             ),
                         ]),
@@ -2603,7 +2607,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ),
                       ),
                     if (svc.attribution != null)
-                      Padding(padding: const EdgeInsets.only(top: 8), child: Text(svc.attribution!, style: const TextStyle(color: AppColors.inkFaint, fontSize: 9.5))),
+                      Padding(padding: const EdgeInsets.only(top: 8), child: Text(svc.attribution!, style: const TextStyle(color: EdColors.inkFaint, fontSize: 9.5))),
                   ]),
                 ),
                 ),
@@ -2647,7 +2651,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
@@ -2656,9 +2660,9 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(16, 10, 16, 18 + MediaQuery.of(context).viewPadding.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Animation', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+              const Text('Animation', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
               const SizedBox(height: 4),
-              Text('Pick a caption look — tap to preview.', style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              Text('Pick a caption look — tap to preview.', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 12),
               SizedBox(
                 height: 168,
@@ -2680,12 +2684,12 @@ class _EditorScreenState extends State<EditorScreen> {
                           decoration: BoxDecoration(
                             color: getAnim() == a ? _kAccent : _kChip,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: getAnim() == a ? _kAccent : AppColors.line),
+                            border: Border.all(color: getAnim() == a ? _kAccent : EdColors.line),
                           ),
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(a.icon, color: getAnim() == a ? Colors.white : AppColors.inkMuted, size: 22),
+                            Icon(a.icon, color: getAnim() == a ? EdColors.onBrand : EdColors.inkMuted, size: 22),
                             const SizedBox(height: 5),
-                            Text(a.label, style: TextStyle(color: getAnim() == a ? Colors.white : AppColors.ink, fontSize: 10, fontWeight: FontWeight.w500)),
+                            Text(a.label, style: TextStyle(color: getAnim() == a ? EdColors.onBrand : EdColors.ink, fontSize: 10, fontWeight: FontWeight.w500)),
                           ]),
                         ),
                       ),
@@ -2693,7 +2697,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('Fade', style: TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              const Text('Fade', style: TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
               const SizedBox(height: 6),
               _fadeRow('Fade in', getFI(), (v) { snap(); setSheet(() { setFI(v); setState(() {}); }); }),
               _fadeRow('Fade out', getFO(), (v) { snap(); setSheet(() { setFO(v); setState(() {}); }); }),
@@ -2720,14 +2724,14 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _fadeRow(String label, double value, ValueChanged<double> onChanged) => Row(children: [
-        SizedBox(width: 78, child: Text(label, style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
+        SizedBox(width: 78, child: Text(label, style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
         Expanded(
           child: SliderTheme(
-            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: AppColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
+            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: EdColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5), overlayShape: const RoundSliderOverlayShape(overlayRadius: 16)),
             child: Slider(value: value.clamp(0, 2), min: 0, max: 2, divisions: 20, onChanged: onChanged),
           ),
         ),
-        SizedBox(width: 44, child: Text('${value.toStringAsFixed(1)}s', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: 'IBMPlexMono'))),
+        SizedBox(width: 44, child: Text('${value.toStringAsFixed(1)}s', textAlign: TextAlign.right, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
       ]);
 
   void _mutate(VoidCallback fn) {
@@ -2744,14 +2748,14 @@ class _EditorScreenState extends State<EditorScreen> {
     final p = _project!;
     return await showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
         Widget optRow<T>(String title, List<(String, T)> options, T current, ValueChanged<T> onPick) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 12.5, letterSpacing: 0.5)),
+                Text(title, style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w600, fontSize: 13)),
                 const SizedBox(height: 8),
                 Row(children: [
                   for (final o in options)
@@ -2765,9 +2769,9 @@ class _EditorScreenState extends State<EditorScreen> {
                           decoration: BoxDecoration(
                             color: current == o.$2 ? _kAccent : _kChip,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: current == o.$2 ? _kAccent : AppColors.line),
+                            border: Border.all(color: current == o.$2 ? _kAccent : EdColors.line),
                           ),
-                          child: Text(o.$1, style: TextStyle(color: current == o.$2 ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
+                          child: Text(o.$1, style: TextStyle(color: current == o.$2 ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w700, fontSize: 14)),
                         ),
                       ),
                     ),
@@ -2780,19 +2784,19 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Export settings', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 17)),
+              const Text('Export settings', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 17)),
               const SizedBox(height: 4),
-              Text('Saves to your Gallery', style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+              Text('Saves to your Gallery', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
               const SizedBox(height: 18),
-              optRow<int>('QUALITY', const [('720p', 720), ('1080p', 1080)], p.resolution.shortEdge,
+              optRow<int>('Quality', const [('720p', 720), ('1080p', 1080)], p.resolution.shortEdge,
                   (v) => p.resolution = v == 720 ? ExportResolution.p720 : ExportResolution.p1080),
-              optRow<int>('FRAME RATE', const [('30 fps', 30), ('60 fps', 60)], p.fps, (v) => p.fps = v),
+              optRow<int>('Frame rate', const [('30 fps', 30), ('60 fps', 60)], p.fps, (v) => p.fps = v),
               // Watermark (design places it in export settings)
               Row(children: [
-                const Text('Watermark', style: TextStyle(color: AppColors.ink, fontSize: 14, fontWeight: FontWeight.w600)),
+                const Text('Watermark', style: TextStyle(color: EdColors.ink, fontSize: 14, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 6),
                 Text(_hasPlan ? (p.watermarkOn ? 'On' : 'Off') : 'On — included in free exports',
-                    style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+                    style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
                 const Spacer(),
                 Switch(
                   value: p.watermarkOn,
@@ -2805,11 +2809,11 @@ class _EditorScreenState extends State<EditorScreen> {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: AppColors.goldBg, borderRadius: BorderRadius.circular(14)),
+                decoration: BoxDecoration(color: EdColors.goldBg, borderRadius: BorderRadius.circular(14)),
                 child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.info_outline_rounded, size: 16, color: AppColors.goldText),
+                  Icon(Icons.info_outline_rounded, size: 16, color: EdColors.goldText),
                   SizedBox(width: 10),
-                  Expanded(child: Text('Once exported, this clip is final and cannot be re-edited.', style: TextStyle(color: AppColors.goldText, fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w500))),
+                  Expanded(child: Text('Once exported, this clip is final and cannot be re-edited.', style: TextStyle(color: EdColors.goldText, fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w500))),
                 ]),
               ),
               const SizedBox(height: 14),
@@ -2865,18 +2869,18 @@ class _EditorScreenState extends State<EditorScreen> {
       isScrollControlled: true,
       builder: (ctx) => Container(
         decoration: const BoxDecoration(
-            color: AppColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Center(child: _Grabber()),
           const SizedBox(height: 6),
           const Text('Add your handle to export',
-              style: TextStyle(color: AppColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+              style: TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           const Text(
               'Free exports carry the page they came from. Add your handle and it goes on the clip — '
               'you can place and style it like any other layer.',
-              style: TextStyle(color: AppColors.inkMuted, fontSize: 12.5, height: 1.4)),
+              style: TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4)),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -2889,7 +2893,7 @@ class _EditorScreenState extends State<EditorScreen> {
           Center(
             child: TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Not now', style: TextStyle(color: AppColors.inkMuted)),
+              child: const Text('Not now', style: TextStyle(color: EdColors.inkMuted)),
             ),
           ),
         ]),
@@ -2907,7 +2911,7 @@ class _EditorScreenState extends State<EditorScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Center(child: _Grabber()),
@@ -2915,12 +2919,12 @@ class _EditorScreenState extends State<EditorScreen> {
           Text(unfilled.length == 1
               ? 'One layer still has placeholder text'
               : '${unfilled.length} layers still have placeholder text',
-              style: const TextStyle(color: AppColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+              style: const TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Text(unfilled.length == 1
               ? 'It will appear in the finished video exactly as it is. Tap it to edit.'
               : 'They will appear in the finished video exactly as they are. Tap one to edit it.',
-              style: const TextStyle(color: AppColors.inkMuted, fontSize: 12.5, height: 1.4)),
+              style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4)),
           const SizedBox(height: 14),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.3),
@@ -2932,7 +2936,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     decoration: BoxDecoration(
                       color: _kChip,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.line),
+                      border: Border.all(color: EdColors.line),
                     ),
                     child: ListTile(
                       dense: true,
@@ -2940,11 +2944,11 @@ class _EditorScreenState extends State<EditorScreen> {
                       horizontalTitleGap: 10,
                       leading: Icon(_kindMeta(s.kind).$3, size: 20, color: _layerColor(s)),
                       title: Text(_kindMeta(s.kind).$2,
-                          style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
+                          style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14)),
                       subtitle: Text(s.text.trim().isEmpty ? 'Empty' : s.text.trim(),
                           maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppColors.inkFaint, fontSize: 11.5, fontFamily: 'IBMPlexMono')),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.chevron, size: 22),
+                          style: const TextStyle(color: EdColors.inkFaint, fontSize: 11.5, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: EdColors.chevron, size: 22),
                       // jump straight to the offending layer instead of making
                       // the user hunt for it
                       onTap: () {
@@ -2964,8 +2968,8 @@ class _EditorScreenState extends State<EditorScreen> {
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.ink,
-                    side: const BorderSide(color: AppColors.line),
+                    foregroundColor: EdColors.ink,
+                    side: const BorderSide(color: EdColors.line),
                     padding: const EdgeInsets.symmetric(vertical: 14)),
                 child: const Text('Go back'),
               ),
@@ -2990,12 +2994,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// telling them where the file went and leaving them to find it.
   Future<void> _showExportDone(ExportResult res) async {
     final isFinal = widget.clip != null;
+    EmojiFx.rain(context);
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Center(child: _Grabber()),
@@ -3003,24 +3008,24 @@ class _EditorScreenState extends State<EditorScreen> {
           Row(children: [
             Container(
               width: 38, height: 38,
-              decoration: BoxDecoration(color: AppColors.okBg, borderRadius: BorderRadius.circular(10)),
-              child: const Icon(Icons.check_rounded, color: AppColors.okText, size: 22),
+              decoration: BoxDecoration(color: EdColors.okBg, borderRadius: BorderRadius.circular(10)),
+              child: const Icon(Icons.check_rounded, color: EdColors.okText, size: 22),
             ),
             const SizedBox(width: 12),
             const Expanded(child: Text('Your video is ready',
-                style: TextStyle(color: AppColors.ink, fontSize: 16, fontWeight: FontWeight.w600))),
+                style: TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600))),
           ]),
           const SizedBox(height: 10),
           Text(
             res.savedToGallery
                 ? 'Saved to your Gallery and My Clips.'
                 : 'Saved to My Clips.',
-            style: const TextStyle(color: AppColors.inkMuted, fontSize: 12.5, height: 1.4),
+            style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4),
           ),
           if (isFinal) ...[
             const SizedBox(height: 6),
             const Text('This clip is now final and cannot be re-edited.',
-                style: TextStyle(color: AppColors.inkFaint, fontSize: 11.5, height: 1.4)),
+                style: TextStyle(color: EdColors.inkFaint, fontSize: 11.5, height: 1.4)),
           ],
           const SizedBox(height: 16),
           SizedBox(
@@ -3047,8 +3052,8 @@ class _EditorScreenState extends State<EditorScreen> {
             child: OutlinedButton(
               onPressed: () => Navigator.pop(ctx),
               style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.ink,
-                  side: const BorderSide(color: AppColors.line),
+                  foregroundColor: EdColors.ink,
+                  side: const BorderSide(color: EdColors.line),
                   padding: const EdgeInsets.symmetric(vertical: 14)),
               child: const Text('Done'),
             ),
@@ -3130,7 +3135,8 @@ class _EditorScreenState extends State<EditorScreen> {
     // how to stop — none of which fits behind a scrim.
     rootNav.push(MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => ExportProgressScreen(
+      // pushed on the root navigator, so it does not inherit the editor's stage theme
+      builder: (_) => Theme(data: buildStageTheme(), child: AnnotatedRegion<SystemUiOverlayStyle>(value: kStageOverlay, child: ExportProgressScreen(
         progress: progress,
         phase: phase,
         title: (widget.title ?? widget.clip?.title ?? widget.resume?.name ?? 'Your clip').trim(),
@@ -3138,7 +3144,7 @@ class _EditorScreenState extends State<EditorScreen> {
         // decodes to nothing but an empty dark hole
         posterUrl: widget.clip?.thumb ?? widget.resume?.thumb,
         onCancel: ExportService.cancel,
-      ),
+      ))),
     )).then((_) => dialogOpen = false);
     void closeProgress() {
       if (dialogOpen) {
@@ -3247,7 +3253,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!ready) {
       return Scaffold(
         backgroundColor: _kBg,
-        appBar: AppBar(backgroundColor: _kBg, foregroundColor: AppColors.ink, title: Text(widget.title ?? 'Editor')),
+        appBar: AppBar(backgroundColor: _kBg, foregroundColor: EdColors.ink, title: Text(widget.title ?? 'Editor')),
         body: Center(
           child: _defaultFont == null
               ? const CircularProgressIndicator(color: _kAccent)
@@ -3261,7 +3267,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         value: _dlProgress,
                         strokeWidth: 4,
                         color: _kAccent,
-                        backgroundColor: _dlProgress == null ? null : AppColors.line,
+                        backgroundColor: _dlProgress == null ? null : EdColors.line,
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -3271,7 +3277,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     child: Text(
                       _error ?? 'Preparing your clip…',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.inkMuted, height: 1.45),
+                      style: const TextStyle(color: EdColors.inkMuted, height: 1.45),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -3301,20 +3307,20 @@ class _EditorScreenState extends State<EditorScreen> {
       backgroundColor: _kBg,
       appBar: AppBar(
         backgroundColor: _kBg,
-        foregroundColor: AppColors.ink,
+        foregroundColor: EdColors.ink,
         elevation: 0,
         titleSpacing: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+          icon: const Icon(Icons.arrow_back, color: EdColors.ink),
           onPressed: _leave,
         ),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(widget.title ?? 'Editor', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppColors.ink)),
+          Text(widget.title ?? 'Editor', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: EdColors.ink)),
           if (_savedLabel.isNotEmpty)
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 5, height: 5, decoration: const BoxDecoration(color: AppColors.greenDot, shape: BoxShape.circle)),
+              Container(width: 5, height: 5, decoration: const BoxDecoration(color: EdColors.greenDot, shape: BoxShape.circle)),
               const SizedBox(width: 5),
-              Text(_savedLabel, style: const TextStyle(fontFamily: 'IBMPlexMono', fontSize: 10.5, color: AppColors.inkMuted, fontWeight: FontWeight.w500)),
+              Text(_savedLabel, style: const TextStyle(fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()], fontSize: 10.5, color: EdColors.inkMuted, fontWeight: FontWeight.w500)),
             ]),
         ]),
         actions: [
@@ -3884,7 +3890,7 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
             const SizedBox(width: 4),
-            Text('${_fmt(Duration(milliseconds: (v.position.inMilliseconds - _startMs).clamp(0, _endMs - _startMs)))} / ${_fmt(Duration(milliseconds: _endMs - _startMs))}', style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: 'IBMPlexMono')),
+            Text('${_fmt(Duration(milliseconds: (v.position.inMilliseconds - _startMs).clamp(0, _endMs - _startMs)))} / ${_fmt(Duration(milliseconds: _endMs - _startMs))}', style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
             const Spacer(),
             // Client §4: transport row carries Undo · Redo · Select · Delete.
             _actionIcon('Undo', Icons.undo_rounded, _undo.isEmpty ? null : _undoAction),
@@ -3920,10 +3926,10 @@ class _EditorScreenState extends State<EditorScreen> {
     final fg = on
         ? Colors.white
         : disabled
-            ? AppColors.inkGhost
+            ? EdColors.inkGhost
             : danger
-                ? AppColors.errText
-                : AppColors.ink;
+                ? EdColors.errText
+                : EdColors.ink;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -4005,17 +4011,27 @@ class _EditorScreenState extends State<EditorScreen> {
       onToggleGroup: (id) => setState(() {
         if (!_closedTimelineKinds.remove(id)) _closedTimelineKinds.add(id);
       }),
-      onSelect: (ref) => setState(() {
+      onSelect: (ref) {
         // In multi-pick a tap adds or removes; the lead stays the lead so the
         // panel keeps showing the values the rest are being matched to.
         if (_multiPick && ref is SubtitleSegment && !identical(ref, _selected)) {
-          if (!_multi.remove(ref)) _multi.add(ref);
+          setState(() { if (!_multi.remove(ref)) _multi.add(ref); });
           return;
         }
-        _selected = ref;
-        _multi.clear();
-        _multiPick = false;
-      }),
+        setState(() {
+          _selected = ref;
+          _multi.clear();
+          _multiPick = false;
+        });
+        // A layer picked on the timeline is shown where it plays: park the
+        // playhead inside it, so it is not drawn on top of whichever caption is
+        // on screen at the moment (captions share the same spot).
+        if (ref != null && ref != 'logo' && !(_vc?.value.isPlaying ?? false)) {
+          final (st, en) = _layerSpan(ref, dur);
+          final t = _posSec.value;
+          if (t < st || t > en) _seek(st + math.min(0.05, (en - st) / 2));
+        }
+      },
       onEditStart: _snapshot,
       // The panel reports where a layer should END UP; the mutators below have
       // always taken a delta and own the clamping, so the delta is handed back
@@ -4119,14 +4135,14 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _openMoreTools() async {
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, 10, 16, 12 + MediaQuery.of(context).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Center(child: _Grabber()),
-            const Text('Add more', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+            const Text('Add more', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
             const SizedBox(height: 14),
             GridView.count(
               shrinkWrap: true,
@@ -4155,11 +4171,11 @@ class _EditorScreenState extends State<EditorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
             width: 52, height: 52,
-            decoration: BoxDecoration(color: on ? _kAccent : _kChip, borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? _kAccent : AppColors.line)),
-            child: Icon(icon, color: on ? Colors.white : AppColors.ink, size: 24),
+            decoration: BoxDecoration(color: on ? _kAccent : _kChip, borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? _kAccent : EdColors.line)),
+            child: Icon(icon, color: on ? EdColors.onBrand : EdColors.ink, size: 24),
           ),
           const SizedBox(height: 6),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.inkMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: EdColors.inkMuted, fontSize: 11, fontWeight: FontWeight.w500)),
         ]),
       );
 
@@ -4175,7 +4191,7 @@ class _EditorScreenState extends State<EditorScreen> {
         _tool(Icons.font_download_rounded, 'Font', _openFontPicker),
         _tool(Icons.format_color_text, 'Color', () => _quickColor(s)),
         _tool(Icons.tune_rounded, 'Adjust', _openStyleSheet),
-        _tool(Icons.auto_awesome_rounded, 'Style', _openStyleGallery),
+        _tool(Icons.style_outlined, 'Style', _openStyleGallery),
         _tool(Icons.animation, 'Animate', _openFadeSheet, active: s.anim != OverlayAnim.none || s.fadeIn > 0 || s.fadeOut > 0),
         _tool(Icons.copy, 'Copy', _duplicateSelected),
         _tool(Icons.delete_outline, 'Delete', _deleteSelected, danger: true),
@@ -4206,7 +4222,7 @@ class _EditorScreenState extends State<EditorScreen> {
       tools.addAll([
         _tool(Icons.text_fields, 'Text', _addSubtitle),
         _tool(Icons.emoji_emotions_outlined, 'Emoji', _openEmojiPicker),
-        _tool(Icons.auto_awesome_motion, 'Sticker', _pickSticker),
+        _tool(Icons.add_photo_alternate_outlined, 'Sticker', _pickSticker),
         _tool(Icons.layers_rounded, layerCount > 0 ? 'Layers ($layerCount)' : 'Layers', _openLayers, active: layerCount > 0),
         _tool(Icons.more_horiz_rounded, 'More', _openMoreTools),
       ]);
@@ -4220,26 +4236,26 @@ class _EditorScreenState extends State<EditorScreen> {
         decoration: const BoxDecoration(
           color: _kPanel,
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-          border: Border(top: BorderSide(color: AppColors.line)),
+          border: Border(top: BorderSide(color: EdColors.line)),
         ),
         padding: EdgeInsets.fromLTRB(14, 10, 10, 10 + MediaQuery.of(context).viewPadding.bottom),
         child: Row(children: [
-          const Icon(Icons.lock_rounded, size: 18, color: AppColors.inkMuted),
+          const Icon(Icons.lock_rounded, size: 18, color: EdColors.inkMuted),
           const SizedBox(width: 10),
-          const Expanded(child: Text('Layer locked — unlock to edit', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13.5))),
+          const Expanded(child: Text('Layer locked — unlock to edit', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13.5))),
           TextButton.icon(
             onPressed: () => _toggleLock(_selected!),
             icon: const Icon(Icons.lock_open_rounded, size: 18),
             label: const Text('Unlock'),
-            style: TextButton.styleFrom(foregroundColor: AppColors.brand),
+            style: TextButton.styleFrom(foregroundColor: EdColors.brand),
           ),
           const SizedBox(width: 4),
           GestureDetector(
             onTap: () => setState(_deselect),
             child: Container(
               width: 40, height: 40,
-              decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-              child: const Icon(Icons.check_rounded, size: 20, color: Colors.white),
+              decoration: const BoxDecoration(color: EdColors.brand, shape: BoxShape.circle),
+              child: const Icon(Icons.check_rounded, size: 20, color: EdColors.onBrand),
             ),
           ),
         ]),
@@ -4250,7 +4266,7 @@ class _EditorScreenState extends State<EditorScreen> {
       decoration: const BoxDecoration(
         color: _kPanel,
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        border: Border(top: BorderSide(color: AppColors.line)),
+        border: Border(top: BorderSide(color: EdColors.line)),
       ),
       padding: EdgeInsets.fromLTRB(10, 6, 10, 6 + MediaQuery.of(context).viewPadding.bottom),
       child: !hasSel
@@ -4290,8 +4306,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     child: Container(
                       margin: const EdgeInsets.only(left: 8),
                       width: 40, height: 40,
-                      decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-                      child: const Icon(Icons.check_rounded, size: 20, color: Colors.white),
+                      decoration: const BoxDecoration(color: EdColors.brand, shape: BoxShape.circle),
+                      child: const Icon(Icons.check_rounded, size: 20, color: EdColors.onBrand),
                     ),
                   ),
                 ]),
@@ -4300,7 +4316,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ================= §4.1 Text property panel (inline sub-tabs) =================
   Widget _textPanel(SubtitleSegment s) {
-    const ink = AppColors.ink, mut = AppColors.inkMuted, line = AppColors.line, brand = _kAccent;
+    const ink = EdColors.ink, mut = EdColors.inkMuted, line = EdColors.line, brand = _kAccent;
     const tile = _kChip;
     Widget subTab(String label, int i) {
       final on = _textTab.clamp(0, 2) == i;
@@ -4315,7 +4331,7 @@ class _EditorScreenState extends State<EditorScreen> {
             borderRadius: BorderRadius.circular(999),
             border: on ? null : Border.all(color: line),
           ),
-          child: Text(label, style: TextStyle(fontSize: 12, color: on ? Colors.white : ink, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+          child: Text(label, style: TextStyle(fontSize: 12, color: on ? EdColors.onBrand : ink, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
         ),
       );
     }
@@ -4328,11 +4344,11 @@ class _EditorScreenState extends State<EditorScreen> {
           child: Container(
             width: 30, height: 32, alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: danger ? AppColors.errBg : tile,
+              color: danger ? EdColors.errBg : tile,
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: danger ? AppColors.errBg : line),
+              border: Border.all(color: danger ? EdColors.errBg : line),
             ),
-            child: Icon(icon, size: 16, color: danger ? AppColors.err : ink),
+            child: Icon(icon, size: 16, color: danger ? EdColors.err : ink),
           ),
         );
 
@@ -4389,7 +4405,7 @@ class _EditorScreenState extends State<EditorScreen> {
         const SizedBox(width: 8),
         GestureDetector(
           onTap: () => setState(_deselect),
-          child: Container(width: 34, height: 34, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle), child: const Icon(Icons.check_rounded, size: 17, color: Colors.white)),
+          child: Container(width: 34, height: 34, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle), child: const Icon(Icons.check_rounded, size: 18, color: EdColors.onBrand)),
         ),
       ]),
       const SizedBox(height: 8),
@@ -4420,14 +4436,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // light slider row (dark text on the white deck)
   Widget _lightSlider(String label, double value, double min, double max, ValueChanged<double> onChanged, {required String display, double labelW = 66}) => Row(children: [
-        SizedBox(width: labelW, child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.inkMuted))),
+        SizedBox(width: labelW, child: Text(label, style: const TextStyle(fontSize: 12, color: EdColors.inkMuted))),
         Expanded(
           child: SliderTheme(
-            data: const SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: AppColors.line, trackHeight: 4, overlayShape: RoundSliderOverlayShape(overlayRadius: 14), thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
+            data: const SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: EdColors.line, trackHeight: 4, overlayShape: RoundSliderOverlayShape(overlayRadius: 14), thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
             child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: onChanged, onChangeEnd: (_) => _gestureSnapped = false),
           ),
         ),
-        SizedBox(width: 44, child: Text(display, textAlign: TextAlign.right, style: const TextStyle(fontFamily: 'IBMPlexMono', fontSize: 11, color: AppColors.ink))),
+        SizedBox(width: 44, child: Text(display, textAlign: TextAlign.right, style: const TextStyle(fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()], fontSize: 11, color: EdColors.ink))),
       ]);
 
   // A horizontal row of colour swatches (shadow / stroke / background fill).
@@ -4466,7 +4482,7 @@ class _EditorScreenState extends State<EditorScreen> {
       child: Container(
         height: 38, alignment: Alignment.center,
         decoration: BoxDecoration(color: on ? brand : tile, borderRadius: BorderRadius.circular(9), border: Border.all(color: on ? brand : line)),
-        child: Text(label, style: TextStyle(fontSize: 12.5, color: on ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600)),
+        child: Text(label, style: TextStyle(fontSize: 12.5, color: on ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -4477,7 +4493,7 @@ class _EditorScreenState extends State<EditorScreen> {
           onTap: tap,
           child: Container(
             width: 34, height: 38, alignment: Alignment.center,
-            decoration: BoxDecoration(color: on ? AppColors.brandSurface : tile, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? brand : line)),
+            decoration: BoxDecoration(color: on ? EdColors.brandSurface : tile, borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? brand : line)),
             child: Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontStyle: italic ? FontStyle.italic : FontStyle.normal, color: on ? brand : ink)),
           ),
         );
@@ -4485,7 +4501,7 @@ class _EditorScreenState extends State<EditorScreen> {
       // One row: the font, its weight, and where the line sits. Three of these
       // used to be full-width buttons carrying a single icon each.
       Row(children: [
-        Expanded(child: GestureDetector(onTap: _openFontPicker, child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 10), alignment: Alignment.centerLeft, decoration: BoxDecoration(color: tile, borderRadius: BorderRadius.circular(10), border: Border.all(color: line)), child: Row(children: [Text('Aa', style: TextStyle(fontFamily: s.fontFamily, fontSize: 16, color: ink, fontWeight: FontWeight.w700)), const SizedBox(width: 7), Expanded(child: Text(s.fontFamily ?? 'Default', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: s.fontFamily, fontSize: 13, color: ink))), const Icon(Icons.expand_more_rounded, size: 18, color: AppColors.mut)])))),
+        Expanded(child: GestureDetector(onTap: _openFontPicker, child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 10), alignment: Alignment.centerLeft, decoration: BoxDecoration(color: tile, borderRadius: BorderRadius.circular(10), border: Border.all(color: line)), child: Row(children: [Text('Aa', style: TextStyle(fontFamily: s.fontFamily, fontSize: 16, color: ink, fontWeight: FontWeight.w700)), const SizedBox(width: 7), Expanded(child: Text(s.fontFamily ?? 'Default', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: s.fontFamily, fontSize: 13, color: ink))), const Icon(Icons.expand_more_rounded, size: 18, color: EdColors.mut)])))),
         const SizedBox(width: 6),
         bi('B', s.bold, () => _mutate(() => s.bold = !s.bold)),
         const SizedBox(width: 5),
@@ -4497,7 +4513,7 @@ class _EditorScreenState extends State<EditorScreen> {
             child: Container(
               width: 34, height: 38, alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: s.align == a ? AppColors.brandSurface : tile,
+                color: s.align == a ? EdColors.brandSurface : tile,
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(color: s.align == a ? brand : line)),
               child: Icon(_alignIcon(a), size: 17, color: s.align == a ? brand : ink)),
@@ -4517,7 +4533,7 @@ class _EditorScreenState extends State<EditorScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       // One-tap looks: the business's, then this person's own saves.
       Row(children: [
-        const Text('Presets', style: TextStyle(fontSize: 11.5, color: AppColors.mut, fontWeight: FontWeight.w600)),
+        const Text('Presets', style: TextStyle(fontSize: 11.5, color: EdColors.mut, fontWeight: FontWeight.w600)),
         const Spacer(),
         GestureDetector(
           onTap: () => _saveCurrentAsPreset(s),
@@ -4540,7 +4556,7 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Container(
                 width: 94, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
-                  color: p.bgEnabled ? Color(p.bgColor) : AppColors.bgAlt,
+                  color: p.bgEnabled ? Color(p.bgColor) : EdColors.bgAlt,
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(
                       color: s.fontFamily == p.font ? brand : line,
@@ -4556,16 +4572,16 @@ class _EditorScreenState extends State<EditorScreen> {
       const SizedBox(height: 12),
       // Colour
       Row(children: [
-        const SizedBox(width: 62, child: Text('Colour', style: TextStyle(fontSize: 12, color: AppColors.mut))),
+        const SizedBox(width: 62, child: Text('Colour', style: TextStyle(fontSize: 12, color: EdColors.mut))),
         Expanded(child: SizedBox(height: 30, child: ListView(scrollDirection: Axis.horizontal, children: [
           for (final c in swatches) Padding(padding: const EdgeInsets.only(right: 8), child: GestureDetector(onTap: () => _mutate(() => s.color = c), child: Container(width: 30, height: 30, decoration: BoxDecoration(color: Color(c), borderRadius: BorderRadius.circular(8), border: Border.all(color: s.color == c ? brand : line, width: s.color == c ? 2 : 1))))),
-          GestureDetector(onTap: () => _quickColor(s), child: Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: line)), child: const Icon(Icons.add_rounded, size: 16, color: AppColors.mut))),
+          GestureDetector(onTap: () => _quickColor(s), child: Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: line)), child: const Icon(Icons.add_rounded, size: 16, color: EdColors.mut))),
         ]))),
       ]),
       const SizedBox(height: 14),
       // Shadow — enable + the two client presets
       Row(children: [
-        Expanded(child: _textFootBtn(s.shadow ? 'Shadow ✓' : 'Shadow', s.shadow ? brand : tile, s.shadow ? brand : line, s.shadow ? Colors.white : AppColors.ink, () => _mutate(() => s.shadow = !s.shadow))),
+        Expanded(child: _textFootBtn(s.shadow ? 'Shadow ✓' : 'Shadow', s.shadow ? brand : tile, s.shadow ? brand : line, s.shadow ? EdColors.onBrand : EdColors.ink, () => _mutate(() => s.shadow = !s.shadow))),
         const SizedBox(width: 8),
         Expanded(child: _shadowPresetBtn(s, 'Soft', 1.0, 0.5, 0.0, 45, tile, line, brand)),
         const SizedBox(width: 8),
@@ -4578,23 +4594,23 @@ class _EditorScreenState extends State<EditorScreen> {
         _lightSlider('Distance', s.shadowDistance, 0.0, 20.0, (v) => setState(() { snap(); s.shadowDistance = v; }), display: s.shadowDistance.toStringAsFixed(0)),
         _lightSlider('Angle', s.shadowAngle, -180.0, 180.0, (v) => setState(() { snap(); s.shadowAngle = v; }), display: '${s.shadowAngle.round()}°'),
         const SizedBox(height: 6),
-        Row(children: [const SizedBox(width: 62, child: Text('Shadow', style: TextStyle(fontSize: 12, color: AppColors.mut))), Expanded(child: _swatchRow(s.shadowColor, (c) => _mutate(() => s.shadowColor = c), brand, line))]),
+        Row(children: [const SizedBox(width: 62, child: Text('Shadow', style: TextStyle(fontSize: 12, color: EdColors.mut))), Expanded(child: _swatchRow(s.shadowColor, (c) => _mutate(() => s.shadowColor = c), brand, line))]),
       ],
       const SizedBox(height: 14),
       // Stroke
       _lightSlider('Stroke', s.strokeWidth, 0, 12, (v) => setState(() { snap(); s.strokeWidth = v; }), display: s.strokeWidth.toStringAsFixed(0)),
-      if (s.strokeWidth > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [const SizedBox(width: 62, child: Text('Stroke', style: TextStyle(fontSize: 12, color: AppColors.mut))), Expanded(child: _swatchRow(s.strokeColor, (c) => _mutate(() => s.strokeColor = c), brand, line))])),
+      if (s.strokeWidth > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [const SizedBox(width: 62, child: Text('Stroke', style: TextStyle(fontSize: 12, color: EdColors.mut))), Expanded(child: _swatchRow(s.strokeColor, (c) => _mutate(() => s.strokeColor = c), brand, line))])),
       const SizedBox(height: 14),
       // Background (renamed from "Box" per client §5) + its fill colour
       Row(children: [
-        Expanded(child: _textFootBtn(s.bgEnabled ? 'Background ✓' : 'Background', s.bgEnabled ? brand : tile, s.bgEnabled ? brand : line, s.bgEnabled ? Colors.white : AppColors.ink, () => _mutate(() => s.bgEnabled = !s.bgEnabled))),
+        Expanded(child: _textFootBtn(s.bgEnabled ? 'Background ✓' : 'Background', s.bgEnabled ? brand : tile, s.bgEnabled ? brand : line, s.bgEnabled ? EdColors.onBrand : EdColors.ink, () => _mutate(() => s.bgEnabled = !s.bgEnabled))),
       ]),
-      if (s.bgEnabled) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [const SizedBox(width: 62, child: Text('Fill', style: TextStyle(fontSize: 12, color: AppColors.mut))), Expanded(child: _swatchRow(s.bgColor, (c) => _mutate(() => s.bgColor = c), brand, line, bg: true))])),
+      if (s.bgEnabled) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [const SizedBox(width: 62, child: Text('Fill', style: TextStyle(fontSize: 12, color: EdColors.mut))), Expanded(child: _swatchRow(s.bgColor, (c) => _mutate(() => s.bgColor = c), brand, line, bg: true))])),
       const SizedBox(height: 16),
-      const Divider(height: 1, color: AppColors.line),
+      const Divider(height: 1, color: EdColors.line),
       const SizedBox(height: 12),
       // Fine tuning + Motion — moved here so the Advance tab stays position+scale ONLY (client §3).
-      const Text('Fine tuning', style: TextStyle(fontSize: 11.5, color: AppColors.mut, fontWeight: FontWeight.w600)),
+      const Text('Fine tuning', style: TextStyle(fontSize: 11.5, color: EdColors.mut, fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
       _lightSlider('Rotate', s.rotation * 180 / math.pi, -180, 180, (v) => setState(() { snap(); s.rotation = v * math.pi / 180; }), display: '${(s.rotation * 180 / math.pi).round()}°'),
       _lightSlider('Opacity', s.opacity, 0.1, 1.0, (v) => setState(() { snap(); s.opacity = v; }), display: '${(s.opacity * 100).round()}%'),
@@ -4606,7 +4622,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _animChip(SubtitleSegment s, String label, OverlayAnim a, Color tile, Color line, Color brand) => Expanded(
         child: GestureDetector(
           onTap: () => _mutate(() => s.anim = a),
-          child: Container(height: 36, alignment: Alignment.center, decoration: BoxDecoration(color: s.anim == a ? AppColors.brandSurface : tile, borderRadius: BorderRadius.circular(9), border: Border.all(color: s.anim == a ? brand : line)), child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: s.anim == a ? brand : AppColors.ink))),
+          child: Container(height: 36, alignment: Alignment.center, decoration: BoxDecoration(color: s.anim == a ? EdColors.brandSurface : tile, borderRadius: BorderRadius.circular(9), border: Border.all(color: s.anim == a ? brand : line)), child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: s.anim == a ? brand : EdColors.ink))),
         ),
       );
 
@@ -4625,7 +4641,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _lightSlider('Scale', s.scale, 0.4, 4.0, (v) => setState(() { snap(); s.scale = v; }), display: '${(s.scale * 100).round()}%'),
       const SizedBox(height: 8),
       const Text('Position and scale only. Colour, shadow, stroke, motion & fine typography live in the Styling tab.',
-          style: TextStyle(fontSize: 11, color: AppColors.inkFaint, height: 1.3)),
+          style: TextStyle(fontSize: 11, color: EdColors.inkFaint, height: 1.3)),
     ]);
   }
 
@@ -4655,7 +4671,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: on ? Colors.white : AppColors.ink)),
+                      color: on ? EdColors.onBrand : EdColors.ink)),
             ),
           ),
         );
@@ -4688,19 +4704,19 @@ class _EditorScreenState extends State<EditorScreen> {
             behavior: HitTestBehavior.opaque,
             child: Container(
               decoration: BoxDecoration(
-                color: on ? AppColors.brand : _kChip,
+                color: on ? EdColors.brand : _kChip,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: on ? AppColors.brand : AppColors.line),
+                border: Border.all(color: on ? EdColors.brand : EdColors.line),
               ),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(icon, color: on ? Colors.white : AppColors.ink, size: 20),
+                Icon(icon, color: on ? EdColors.onBrand : EdColors.ink, size: 20),
                 const SizedBox(height: 4),
                 // scale-down instead of clipping: "Transform" must fit six-up on a 360dp phone
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(label, maxLines: 1, style: TextStyle(color: on ? Colors.white : AppColors.ink, fontSize: 10, fontWeight: FontWeight.w500)),
+                    child: Text(label, maxLines: 1, style: TextStyle(color: on ? EdColors.onBrand : EdColors.ink, fontSize: 10, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ]),
@@ -4717,11 +4733,11 @@ class _EditorScreenState extends State<EditorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
             width: 50, height: 50, alignment: Alignment.center,
-            decoration: BoxDecoration(color: on ? AppColors.brand : _kChip, borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? AppColors.brand : AppColors.line)),
-            child: Icon(icon, color: on ? Colors.white : AppColors.ink, size: 22),
+            decoration: BoxDecoration(color: on ? EdColors.brand : _kChip, borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? EdColors.brand : EdColors.line)),
+            child: Icon(icon, color: on ? EdColors.onBrand : EdColors.ink, size: 22),
           ),
           const SizedBox(height: 5),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.inkMuted, fontSize: 10.5, fontWeight: FontWeight.w500)),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: EdColors.inkMuted, fontSize: 10.5, fontWeight: FontWeight.w500)),
         ]),
       );
 
@@ -4735,7 +4751,7 @@ class _EditorScreenState extends State<EditorScreen> {
     const swatches = [0xFFFFFFFF, 0xFF000000, 0xFF0E9E6E, 0xFFFFC400, 0xFF12B76A, 0xFF3B9EFF, 0xFF12B886, 0xFF9B5DE5, 0xFF12B886, 0xFF0E9E6E, 0xFF00D1B2, 0xFF17131F];
     showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
@@ -4744,13 +4760,13 @@ class _EditorScreenState extends State<EditorScreen> {
             padding: EdgeInsets.fromLTRB(18, 10, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Center(child: _Grabber()),
-              const Text('Text color', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
+              const Text('Text color', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
               const SizedBox(height: 14),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 for (final c in swatches)
                   GestureDetector(
                     onTap: () { _mutate(() => s.color = c); setSheet(() {}); },
-                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: c == s.color ? _kAccent : AppColors.line, width: c == s.color ? 3 : 1))),
+                    child: Container(width: 40, height: 40, decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: c == s.color ? _kAccent : EdColors.line, width: c == s.color ? 3 : 1))),
                   ),
               ]),
               const SizedBox(height: 18),
@@ -4789,7 +4805,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 width: 58, height: 58,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: on ? _kAccent : AppColors.line, width: on ? 2 : 1),
+                  border: Border.all(color: on ? _kAccent : EdColors.line, width: on ? 2 : 1),
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(on ? 10 : 11),
@@ -4801,7 +4817,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                      color: on ? _kAccent : AppColors.inkMuted)),
+                      color: on ? _kAccent : EdColors.inkMuted)),
             ]),
           );
         },
@@ -4819,12 +4835,12 @@ class _EditorScreenState extends State<EditorScreen> {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft, end: Alignment.bottomRight,
-                colors: [Color(0xFFE8734A), Color(0xFF8A7CF0), Color(0xFF1C2333)],
+                colors: [Color(0xFFE8734A), Color(0xFF5B7A99), Color(0xFF1C2333)],
               ),
             ),
           )
         : Image.network(url, fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const ColoredBox(color: AppColors.mediaPlaceholder));
+            errorBuilder: (_, __, ___) => const ColoredBox(color: EdColors.mediaPlaceholder));
     return look.isIdentity
         ? base
         : ColorFiltered(colorFilter: ColorFilter.matrix(look.matrix), child: base);
@@ -4837,9 +4853,9 @@ class _EditorScreenState extends State<EditorScreen> {
           decoration: BoxDecoration(
             color: on ? _kAccent : _kChip,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: on ? _kAccent : AppColors.line),
+            border: Border.all(color: on ? _kAccent : EdColors.line),
           ),
-          child: Text(label, style: TextStyle(color: on ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
+          child: Text(label, style: TextStyle(color: on ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
         ),
       );
 
@@ -4847,7 +4863,7 @@ class _EditorScreenState extends State<EditorScreen> {
         onTap: onTap,
         child: Container(
           width: 28, height: 28,
-          decoration: BoxDecoration(color: Color(color), shape: BoxShape.circle, border: Border.all(color: on ? _kAccent : AppColors.line, width: on ? 2.5 : 1)),
+          decoration: BoxDecoration(color: Color(color), shape: BoxShape.circle, border: Border.all(color: on ? _kAccent : EdColors.line, width: on ? 2.5 : 1)),
         ),
       );
 
@@ -4862,20 +4878,20 @@ class _EditorScreenState extends State<EditorScreen> {
       final enabled = lim > 0.0001;
       final l = enabled ? lim : 0.5;
       return Row(children: [
-        SizedBox(width: 96, child: Text(label, style: const TextStyle(color: AppColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
+        SizedBox(width: 96, child: Text(label, style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 13))),
         Expanded(
           child: SliderTheme(
-            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: AppColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5)),
+            data: SliderThemeData(activeTrackColor: _kAccent, thumbColor: Colors.white, inactiveTrackColor: EdColors.line, trackHeight: 4, overlayColor: _kAccent.withOpacity(0.15), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.5), overlayShape: const RoundSliderOverlayShape(overlayRadius: 16)),
             child: Slider(value: value.clamp(-l, l), min: -l, max: l, onChanged: enabled ? onChanged : null),
           ),
         ),
-        SizedBox(width: 46, child: Text('${(value * 100).round()}%', textAlign: TextAlign.right, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: 'IBMPlexMono'))),
+        SizedBox(width: 52, child: Text('${(value * 100).round()}%', textAlign: TextAlign.right, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
       ]);
     }
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
         final lim = _videoPanLimit(p.videoScale);
@@ -4886,11 +4902,11 @@ class _EditorScreenState extends State<EditorScreen> {
               padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
-                const Text('Video', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Video', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 4),
-                const Text('Pick a look, then scale and position the video in the frame.', style: TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+                const Text('Pick a look, then scale and position the video in the frame.', style: TextStyle(color: EdColors.inkMuted, fontSize: 12)),
                 const SizedBox(height: 14),
-                const Text('LOOK', style: TextStyle(color: AppColors.inkMuted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+                const Text('Look', style: TextStyle(color: EdColors.inkMuted, fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 _lookStrip((id) { _mutate(() => p.lookId = id); setSheet(() {}); }),
                 const SizedBox(height: 16),
@@ -4922,7 +4938,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   ]),
                 ],
                 if (lim <= 0.0001)
-                  const Padding(padding: EdgeInsets.only(top: 2), child: Text('Zoom in or scale down to reposition.', style: TextStyle(color: AppColors.inkFaint, fontSize: 11, fontFamily: 'IBMPlexMono'))),
+                  const Padding(padding: EdgeInsets.only(top: 2), child: Text('Zoom in or scale down to reposition.', style: TextStyle(color: EdColors.inkFaint, fontSize: 11, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
                 const SizedBox(height: 14),
                 // Fit vs Fill + the background fill shown behind a scaled-down / letterboxed video.
                 Row(children: [
@@ -4930,7 +4946,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   const SizedBox(width: 10),
                   _fitChip('Fit', p.videoFitContain, () { _mutate(() => p.videoFitContain = true); setSheet(() {}); }),
                   const Spacer(),
-                  const Text('BG', style: TextStyle(color: AppColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                  const Text('BG', style: TextStyle(color: EdColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 8),
                   _bgSwatch(0xFF000000, p.videoBgColor == 0xFF000000, () { _mutate(() => p.videoBgColor = 0xFF000000); setSheet(() {}); }),
                   const SizedBox(width: 8),
@@ -4961,7 +4977,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final p = _project!;
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.bg,
+      backgroundColor: EdColors.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
@@ -4971,9 +4987,9 @@ class _EditorScreenState extends State<EditorScreen> {
               padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
-                const Text('Aspect ratio', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Aspect ratio', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 4),
-                Text('Pick a ratio & fit. Use Video to scale and position the clip.', style: const TextStyle(color: AppColors.inkMuted, fontSize: 12)),
+                Text('Pick a ratio & fit. Use Video to scale and position the clip.', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
                 const SizedBox(height: 14),
                 // Ratio pills
                 Wrap(spacing: 9, runSpacing: 9, children: [
@@ -4993,12 +5009,12 @@ class _EditorScreenState extends State<EditorScreen> {
                         decoration: BoxDecoration(
                           color: opt == p.aspect ? _kAccent : _kChip,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: opt == p.aspect ? _kAccent : AppColors.line),
+                          border: Border.all(color: opt == p.aspect ? _kAccent : EdColors.line),
                         ),
                         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                          Text(opt.social ?? opt.label, style: TextStyle(color: opt == p.aspect ? Colors.white : AppColors.ink, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                          Text(opt.social ?? opt.label, style: TextStyle(color: opt == p.aspect ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
                           if (opt.social != null)
-                            Text(opt.label, style: TextStyle(color: opt == p.aspect ? Colors.white.withValues(alpha: 0.75) : AppColors.inkMuted, fontSize: 10.5, fontFamily: 'IBMPlexMono')),
+                            Text(opt.label, style: TextStyle(color: opt == p.aspect ? EdColors.onBrand.withValues(alpha: 0.7) : EdColors.inkMuted, fontSize: 10.5, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
                         ]),
                       ),
                     ),
@@ -5011,7 +5027,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   _fitChip('Fit', p.videoFitContain, () { _mutate(() => p.videoFitContain = true); setSheet(() {}); }),
                   const Spacer(),
                   if (p.videoFitContain) ...[
-                    const Text('BG', style: TextStyle(color: AppColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                    const Text('BG', style: TextStyle(color: EdColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
                     _bgSwatch(0xFF000000, p.videoBgColor == 0xFF000000, () { _mutate(() => p.videoBgColor = 0xFF000000); setSheet(() {}); }),
                     const SizedBox(width: 8),
@@ -5029,7 +5045,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _tool(IconData icon, String label, VoidCallback onTap, {bool danger = false, bool active = false}) {
-    final c = danger ? AppColors.errText : (active ? Colors.white : AppColors.ink);
+    final c = danger ? EdColors.errText : (active ? EdColors.onBrand : EdColors.ink);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: InkWell(
@@ -5038,9 +5054,9 @@ class _EditorScreenState extends State<EditorScreen> {
           Container(
             width: 40, height: 40,
             decoration: BoxDecoration(
-              color: active ? AppColors.brand : _kChip,
+              color: active ? EdColors.brand : _kChip,
               borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: active ? AppColors.brand : AppColors.line),
+              border: Border.all(color: active ? EdColors.brand : EdColors.line),
             ),
             child: Icon(icon, color: c, size: 20),
           ),
@@ -5060,7 +5076,7 @@ class _Grabber extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: 38, height: 4, margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(color: AppColors.lineStrong, borderRadius: BorderRadius.circular(999)),
+        decoration: BoxDecoration(color: EdColors.lineStrong, borderRadius: BorderRadius.circular(999)),
       );
 }
 
@@ -5109,13 +5125,13 @@ class _HexColorFieldState extends State<_HexColorField> {
     return Row(children: [
       Container(
         width: 40, height: 40,
-        decoration: BoxDecoration(color: Color(preview), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.line)),
+        decoration: BoxDecoration(color: Color(preview), borderRadius: BorderRadius.circular(10), border: Border.all(color: EdColors.line)),
       ),
       const SizedBox(width: 12),
       Expanded(
         child: TextField(
           controller: _ctl,
-          style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontFamily: 'monospace', letterSpacing: 1),
+          style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()], letterSpacing: 1),
           cursorColor: _kAccent,
           textCapitalization: TextCapitalization.characters,
           onChanged: (v) {
@@ -5126,11 +5142,11 @@ class _HexColorFieldState extends State<_HexColorField> {
           decoration: InputDecoration(
             prefixText: '',
             hintText: '#0E9E6E',
-            hintStyle: const TextStyle(color: AppColors.inkFaint),
-            filled: true, fillColor: AppColors.surface, isDense: true,
+            hintStyle: const TextStyle(color: EdColors.inkFaint),
+            filled: true, fillColor: EdColors.surface, isDense: true,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.line)),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: EdColors.line)),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _kAccent, width: 1.5)),
           ),
         ),
@@ -5193,23 +5209,23 @@ class _NumFieldState extends State<_NumField> {
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.label, style: const TextStyle(color: AppColors.inkMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+      Text(widget.label, style: const TextStyle(color: EdColors.inkMuted, fontSize: 11, fontWeight: FontWeight.w500)),
       const SizedBox(height: 4),
       TextField(
         controller: _c,
         focusNode: _f,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textAlign: TextAlign.center,
-        style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14, fontFamily: 'IBMPlexMono'),
+        style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]),
         cursorColor: _kAccent,
         onSubmitted: (_) => _commit(),
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 9),
           filled: true,
-          fillColor: AppColors.surface,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: AppColors.line)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: AppColors.line)),
+          fillColor: EdColors.surface,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: EdColors.line)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: EdColors.line)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _kAccent, width: 1.5)),
         ),
       ),
@@ -5253,21 +5269,21 @@ class _NumFieldLightState extends State<_NumFieldLight> {
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(widget.label, style: const TextStyle(color: AppColors.inkMuted, fontSize: 11)),
+      Text(widget.label, style: const TextStyle(color: EdColors.inkMuted, fontSize: 11)),
       const SizedBox(height: 4),
       TextField(
         controller: _c, focusNode: _f,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textAlign: TextAlign.center,
-        style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600, fontSize: 14, fontFamily: 'IBMPlexMono'),
+        style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]),
         cursorColor: _kAccent,
         onSubmitted: (_) => _commit(),
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 9),
-          filled: true, fillColor: AppColors.surface,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: AppColors.line)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: AppColors.line)),
+          filled: true, fillColor: EdColors.surface,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: EdColors.line)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: EdColors.line)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _kAccent, width: 1.5)),
         ),
       ),

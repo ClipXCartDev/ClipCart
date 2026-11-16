@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
-import '../../core/ui_kit.dart';
 
 /// The screen someone looks at while their video renders.
 ///
@@ -104,17 +103,17 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Stop the export?', style: TextStyle(color: AppColors.ink, fontSize: 17, fontWeight: FontWeight.w600)),
+        backgroundColor: EdColors.surface,
+        title: const Text('Stop the export?', style: TextStyle(color: EdColors.ink, fontSize: 17, fontWeight: FontWeight.w600)),
         content: const Text(
           'Your edit is saved and you can export again whenever you like. This export will be discarded.',
-          style: TextStyle(color: AppColors.inkMuted, height: 1.45),
+          style: TextStyle(color: EdColors.inkMuted, height: 1.45),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep going')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Stop', style: TextStyle(color: AppColors.errText, fontWeight: FontWeight.w600)),
+            child: const Text('Stop', style: TextStyle(color: EdColors.errText, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -132,7 +131,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: EdColors.bg,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
@@ -151,7 +150,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
                       builder: (_, p, __) => Text(
                         _cancelling ? 'Stopping…' : p,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink),
+                        style: const TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w600, color: EdColors.ink),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -159,9 +158,9 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text('$pct',
-                            style: const TextStyle(fontFamily: kMono, fontSize: 46, height: 1.0, fontWeight: FontWeight.w600, color: AppColors.ink)),
+                            style: const TextStyle(fontFamily: kMono, fontSize: 46, height: 1.0, fontWeight: FontWeight.w600, color: EdColors.ink)),
                         const Text('%',
-                            style: TextStyle(fontFamily: kMono, fontSize: 20, fontWeight: FontWeight.w500, color: AppColors.inkMuted)),
+                            style: TextStyle(fontFamily: kMono, fontSize: 20, fontWeight: FontWeight.w500, color: EdColors.inkMuted)),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -172,8 +171,8 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
                         // than a bar sitting at zero pretending to be stuck
                         value: v <= 0 ? null : v,
                         minHeight: 6,
-                        backgroundColor: AppColors.line,
-                        valueColor: const AlwaysStoppedAnimation(AppColors.brand),
+                        backgroundColor: EdColors.line,
+                        valueColor: const AlwaysStoppedAnimation(EdColors.brand),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -181,7 +180,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
                       height: 18,
                       child: Text(
                         eta == null ? '' : _etaLabel(eta),
-                        style: const TextStyle(fontFamily: kSans, fontSize: 13, color: AppColors.inkMuted),
+                        style: const TextStyle(fontFamily: kSans, fontSize: 13, color: EdColors.inkMuted),
                       ),
                     ),
                   ]);
@@ -191,7 +190,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
               const Text(
                 'Please don’t close this screen.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontFamily: kSans, fontSize: 12.5, height: 1.5, color: AppColors.inkFaint),
+                style: TextStyle(fontFamily: kSans, fontSize: 12.5, height: 1.5, color: EdColors.inkFaint),
               ),
               const SizedBox(height: 14),
               if (widget.onCancel != null)
@@ -200,7 +199,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
                   child: Text(_cancelling ? 'Stopping…' : 'Stop',
                       style: TextStyle(
                           fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600,
-                          color: _cancelling ? AppColors.inkFaint : AppColors.inkMuted)),
+                          color: _cancelling ? EdColors.inkFaint : EdColors.inkMuted)),
                 ),
             ]),
           ),
@@ -216,8 +215,8 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
     // An empty rectangle reads as something that failed to load, so the
     // fallback is a deliberate tile rather than a hole.
     const blank = ColoredBox(
-      color: AppColors.mediaPlaceholder,
-      child: Center(child: Icon(Icons.movie_outlined, size: 30, color: AppColors.inkFaint)),
+      color: EdColors.mediaPlaceholder,
+      child: Center(child: Icon(Icons.movie_outlined, size: 30, color: EdColors.inkFaint)),
     );
     final Widget inner = url == null || url.isEmpty
         ? blank
@@ -244,7 +243,7 @@ class _ExportProgressScreenState extends State<ExportProgressScreen> {
       const SizedBox(height: 14),
       Text(widget.title,
           maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-          style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.inkMuted)),
+          style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: EdColors.inkMuted)),
     ]);
   }
 }

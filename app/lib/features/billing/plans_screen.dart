@@ -44,7 +44,11 @@ Widget _footer({required List<Widget> children}) => Container(
     );
 
 String _fmtPrice(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
-String _fmtDate(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+/// "12 Feb 2027", the way the Account tab writes the same date.
+String _fmtDate(DateTime d) {
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day} ${m[d.month - 1]} ${d.year}';
+}
 
 // ══════════════════════════════ §07 Paywall ══════════════════════════════════
 
@@ -79,10 +83,12 @@ class PlansScreen extends StatelessWidget {
               children: [
                 Container(
                   width: 56, height: 56, alignment: Alignment.center,
-                  decoration: BoxDecoration(color: AppColors.goldAccent, borderRadius: BorderRadius.circular(R.media)),
-                  // dark icon on the bright gold tile — AppColors.ink (near-white,
-                  // for dark surfaces) was unreadable here.
-                  child: const Icon(Icons.star_rounded, size: 30, color: Color(0xFF3B2A05)),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [Color(0xFFF7F9FC), Color(0xFFCDD5E3), Color(0xFF9AA6BE)]),
+                    borderRadius: BorderRadius.circular(R.media),
+                  ),
+                  child: const Icon(Icons.star_rounded, size: 30, color: Color(0xFF141821)),
                 ),
                 const SizedBox(height: 22),
                 const Text('Subscribe to edit and export',
@@ -102,7 +108,7 @@ class PlansScreen extends StatelessWidget {
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlansListScreen()));
             }),
             const SizedBox(height: 12),
-            const Text('Paid in USDT via Binance Pay · 30 calendar days',
+            const Text('Paid in USDT with Binance Pay. Each plan lasts 30 days.',
                 textAlign: TextAlign.center, style: T.caption),
           ]),
         ]),
@@ -116,7 +122,7 @@ class PlansScreen extends StatelessWidget {
           Container(
             width: 22, height: 22, alignment: Alignment.center,
             decoration: const BoxDecoration(color: AppColors.brandTint, shape: BoxShape.circle),
-            child: const Icon(Icons.check_rounded, size: 14, color: AppColors.brand),
+            child: const Icon(Icons.check_rounded, size: 14, color: AppColors.ink),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -160,7 +166,7 @@ class _PlansRouterState extends State<PlansRouter> {
       future: _sub,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Scaffold(backgroundColor: AppColors.bg, body: Center(child: CircularProgressIndicator(color: AppColors.brand)));
+          return const Scaffold(backgroundColor: AppColors.bg, body: Center(child: CircularProgressIndicator(color: AppColors.ink)));
         }
         if (snap.hasError) {
           return Scaffold(
@@ -173,7 +179,7 @@ class _PlansRouterState extends State<PlansRouter> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Text("Couldn't check your subscription.", style: T.body),
                       const SizedBox(height: 8),
-                      TextButton(onPressed: _load, child: const Text('Retry', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.brand))),
+                      TextButton(onPressed: _load, child: const Text('Retry', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.ink))),
                     ]),
                   ),
                 ),
@@ -240,7 +246,21 @@ class _ManageSubscriptionScreenState extends State<ManageSubscriptionScreen> {
                 DesignCard(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
-                      Container(width: 44, height: 44, alignment: Alignment.center, decoration: const BoxDecoration(color: AppColors.okBg, shape: BoxShape.circle), child: const Icon(Icons.verified_rounded, color: AppColors.okIcon, size: 22)),
+                      Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFFF7F9FC), Color(0xFFCDD5E3), Color(0xFF9AA6BE)],
+                          ),
+                          boxShadow: [BoxShadow(color: Color(0x5998A6C0), blurRadius: 12, offset: Offset(0, 3))],
+                        ),
+                        child: const Icon(Icons.workspace_premium_rounded, color: Color(0xFF141821), size: 24),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(planName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.ink)),
@@ -264,7 +284,7 @@ class _ManageSubscriptionScreenState extends State<ManageSubscriptionScreen> {
                     if (snap.connectionState == ConnectionState.waiting) {
                       return const Padding(
                         padding: EdgeInsets.symmetric(vertical: 22),
-                        child: Center(child: CircularProgressIndicator(color: AppColors.brand)),
+                        child: Center(child: CircularProgressIndicator(color: AppColors.ink)),
                       );
                     }
                     final plans = snap.data ?? const <Plan>[];
@@ -277,7 +297,7 @@ class _ManageSubscriptionScreenState extends State<ManageSubscriptionScreen> {
                           onPressed: () => setState(
                               () => _plans = context.read<BillingService>().plans()),
                           child: const Text('Retry',
-                              style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                              style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w600, color: AppColors.ink)),
                         ),
                       ]);
                     }
@@ -322,7 +342,7 @@ class _ManageSubscriptionScreenState extends State<ManageSubscriptionScreen> {
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(R.large),
-            border: Border.all(color: current ? AppColors.brand : AppColors.line, width: current ? 1.5 : 1),
+            border: Border.all(color: current ? AppColors.ink : AppColors.line, width: current ? 1.5 : 1),
           ),
           child: Row(children: [
             Expanded(
@@ -337,7 +357,7 @@ class _ManageSubscriptionScreenState extends State<ManageSubscriptionScreen> {
                   if (current) ...[const SizedBox(width: 8), StatusPill.ok('Current')],
                 ]),
                 const SizedBox(height: 3),
-                Text('${p.exportLabel} · ${p.quality} · ${p.maxDevices} device${p.maxDevices == 1 ? '' : 's'}',
+                Text('${p.exportLabel}, ${p.quality}, ${p.maxDevices} device${p.maxDevices == 1 ? '' : 's'}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodySmall),
               ]),
             ),
@@ -402,7 +422,7 @@ class _PlansListScreenState extends State<PlansListScreen> {
               future: _plans,
               builder: (context, snap) {
                 if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+                  return const Center(child: CircularProgressIndicator(color: AppColors.ink));
                 }
                 if (snap.hasError) {
                   return Center(
@@ -456,7 +476,7 @@ class _PlansListScreenState extends State<PlansListScreen> {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(R.large),
-          border: Border.all(color: selected ? AppColors.brand : AppColors.line, width: selected ? 1.5 : 1),
+          border: Border.all(color: selected ? AppColors.ink : AppColors.line, width: selected ? 1.5 : 1),
           boxShadow: selected ? const [BoxShadow(color: AppColors.brandTint, blurRadius: 0, spreadRadius: 3)] : null,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -489,7 +509,7 @@ class _PlansListScreenState extends State<PlansListScreen> {
   Widget _popularPill() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
         decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(R.pill)),
-        child: const Text('Popular', style: TextStyle(fontFamily: kSans, fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+        child: const Text('Popular', style: TextStyle(fontFamily: kSans, fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.onBrand)),
       );
 
   Widget _kv(String k, String v) => Padding(
@@ -606,7 +626,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           _navBar(context, 'Checkout'),
           Expanded(
             child: switch (_state) {
-              _PayState.starting => const Center(child: CircularProgressIndicator(color: AppColors.brand)),
+              _PayState.starting => const Center(child: CircularProgressIndicator(color: AppColors.ink)),
               _PayState.failed => _failed(),
               _PayState.confirmed => _confirmed(),
               _PayState.expired => _expired(),
@@ -648,7 +668,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Order summary', style: T.fieldLabel),
                 const SizedBox(height: 14),
-                _summaryRow('${widget.plan.name} · 30 days', '${_fmtPrice(_shownAmount)} USDT'),
+                _summaryRow('${widget.plan.name}, 30 days', '${_fmtPrice(_shownAmount)} USDT'),
                 const SizedBox(height: 10),
                 _summaryRow('Network fee (BSC)', '0.00'),
                 const SizedBox(height: 12),
@@ -669,7 +689,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(R.large),
-                border: Border.all(color: AppColors.brand, width: 1.5),
+                border: Border.all(color: AppColors.ink, width: 1.5),
                 boxShadow: const [BoxShadow(color: AppColors.brandTint, blurRadius: 0, spreadRadius: 3)],
               ),
               child: Row(children: [
@@ -685,13 +705,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Binance Pay', style: TextStyle(fontFamily: kSans, fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
                     SizedBox(height: 2),
-                    Text('USDT · scan QR or copy the pay link', style: TextStyle(fontFamily: kSans, fontSize: 12.5, color: AppColors.inkMuted)),
+                    Text('Pay in USDT. Scan the QR or copy the pay link.', style: TextStyle(fontFamily: kSans, fontSize: 12.5, color: AppColors.inkMuted)),
                   ]),
                 ),
                 Container(
                   width: 22, height: 22, alignment: Alignment.center,
                   decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-                  child: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                  child: const Icon(Icons.check_rounded, size: 14, color: AppColors.onBrand),
                 ),
               ]),
             ),
@@ -731,7 +751,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text('Scan with the Binance app\nUSDT · BEP20', textAlign: TextAlign.center, style: T.bodySmall),
+            const Text('Scan with the Binance app\nUSDT on BEP20', textAlign: TextAlign.center, style: T.bodySmall),
             const SizedBox(height: 14),
 
             // address + copy
@@ -744,7 +764,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     Clipboard.setData(ClipboardData(text: _address));
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Address copied')));
                   },
-                  child: const Text('Copy', style: TextStyle(fontFamily: kSans, fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                  child: const Text('Copy', style: TextStyle(fontFamily: kSans, fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
                 ),
               ]),
             ),
@@ -758,11 +778,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 Container(
                   width: 20, height: 20, alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: _agree ? AppColors.brand : AppColors.surface,
+                    color: _agree ? AppColors.ink : AppColors.surface,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: _agree ? AppColors.brand : AppColors.lineStrong, width: 1.5),
+                    border: Border.all(color: _agree ? AppColors.ink : AppColors.lineStrong, width: 1.5),
                   ),
-                  child: _agree ? const Icon(Icons.check_rounded, size: 13, color: Colors.white) : null,
+                  child: _agree ? const Icon(Icons.check_rounded, size: 13, color: AppColors.bg) : null,
                 ),
                 const SizedBox(width: 11),
                 const Expanded(

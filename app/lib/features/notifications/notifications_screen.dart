@@ -42,7 +42,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final sub = await context.read<BillingService>().subscription();
       final status = (sub?['status'] as String?)?.toLowerCase();
       if (status == 'active') {
-        out.add(_Notif('ok', Icons.check_rounded, 'Your subscription is active', 'Browse and export without a watermark.', 'RECENTLY'));
+        out.add(_Notif('ok', Icons.check_rounded, 'Your subscription is active', 'Browse and export without a watermark.', 'Recently'));
       }
     } catch (_) {}
     // latest export row (clips)
@@ -52,7 +52,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final files = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.mp4')).toList()
           ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
         if (files.isNotEmpty) {
-          out.add(_Notif('brand', Icons.play_arrow_rounded, 'Your video is ready', 'Open My Clips to play or share it.', 'TODAY'));
+          out.add(_Notif('brand', Icons.play_arrow_rounded, 'Your video is ready', 'Open My Clips to play or share it.', 'Today'));
         }
       }
     } catch (_) {}
@@ -71,11 +71,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child: Row(children: [
               CircleIconBtn(Icons.arrow_back_rounded, onTap: () => Navigator.of(context).maybePop()),
               const SizedBox(width: 12),
-              const Expanded(child: Text('Notifications', style: T.screenTitle)),
+              const Expanded(child: Text('Notifications', style: TextStyle(fontFamily: kSans, fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: AppColors.ink))),
               GestureDetector(
                 onTap: () => setState(() => _allRead = true),
                 behavior: HitTestBehavior.opaque,
-                child: const Text('Mark read', style: TextStyle(fontFamily: kSans, fontSize: 14, color: AppColors.brand, fontWeight: FontWeight.w600)),
+                child: const Text('Mark read', style: TextStyle(fontFamily: kSans, fontSize: 14, color: AppColors.ink, fontWeight: FontWeight.w600)),
               ),
             ]),
           ),
@@ -95,7 +95,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               future: _future,
               builder: (context, snap) {
                 if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+                  return const Center(child: CircularProgressIndicator(color: AppColors.ink));
                 }
                 var items = snap.data ?? [];
                 if (_filter == 1) items = items.where((n) => n.kind == 'ok' || n.kind == 'warn').toList();
@@ -141,7 +141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ),
         child: Text(label,
             style: TextStyle(
-                fontFamily: kSans, fontSize: 12.5, color: on ? Colors.white : AppColors.inkMuted, fontWeight: on ? FontWeight.w600 : FontWeight.w500)),
+                fontFamily: kSans, fontSize: 12.5, color: on ? AppColors.onBrand : AppColors.inkMuted, fontWeight: on ? FontWeight.w600 : FontWeight.w500)),
       ),
     );
   }

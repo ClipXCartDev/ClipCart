@@ -35,17 +35,17 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
 
   Widget _stat(String label, String value) => Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500)),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, color: AppColors.onBrand, fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, color: AppColors.onBrand, fontSize: 12.5, fontWeight: FontWeight.w500)),
         ]),
       );
 
   StatusPill _statusPill(String? s) => switch (s) {
-        'approved' => StatusPill.ok('APPROVED'),
-        'pending' => StatusPill.warn('PENDING'),
-        'changes' => StatusPill.warn('CHANGES'),
-        'rejected' => StatusPill.err('REJECTED'),
-        _ => StatusPill.warn((s ?? 'DRAFT').toUpperCase()),
+        'approved' => StatusPill.ok('Live'),
+        'pending' => StatusPill.warn('Being checked'),
+        'changes' => StatusPill.warn('Changes asked'),
+        'rejected' => StatusPill.err('Rejected'),
+        _ => StatusPill.warn(s ?? 'Draft'),
       };
 
   @override
@@ -57,9 +57,9 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
           await context.push('/creator/upload');
           setState(_reload);
         },
-        backgroundColor: AppColors.accent,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Upload', style: TextStyle(color: Colors.white)),
+        backgroundColor: AppColors.ink,
+        icon: const Icon(Icons.add, color: AppColors.bg),
+        label: const Text('Upload', style: TextStyle(color: AppColors.bg)),
       ),
       body: RefreshIndicator(
         onRefresh: () async => setState(_reload),
@@ -73,7 +73,7 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
                   return Container(
                     height: 176,
                     decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(R.surface)),
-                    child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    child: const Center(child: CircularProgressIndicator(color: AppColors.onBrand)),
                   );
                 }
                 if (snap.hasError) {
@@ -82,7 +82,7 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
                     decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(R.surface), border: Border.all(color: AppColors.line)),
                     child: Row(children: [
                       const Expanded(child: Text("Couldn't load your balance.", style: TextStyle(fontWeight: FontWeight.w600))),
-                      TextButton(onPressed: () => setState(_reload), child: const Text('Retry', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.w600))),
+                      TextButton(onPressed: () => setState(_reload), child: const Text('Retry', style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600))),
                     ]),
                   );
                 }
@@ -94,9 +94,9 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('AVAILABLE BALANCE', style: const TextStyle(color: Colors.white70, fontFamily: kMono, fontWeight: FontWeight.w500, fontSize: 11, letterSpacing: 1)),
+                      Text('Available balance', style: const TextStyle(color: AppColors.onBrand, fontFamily: kSans, fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 4),
-                      Text('\$${available.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w600, letterSpacing: -1)),
+                      Text('\$${available.toStringAsFixed(2)}', style: T.bigNumber),
                       const SizedBox(height: 14),
                       Row(children: [
                         _stat('Earned', '\$${e?['earned'] ?? 0}'),
@@ -108,7 +108,7 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
                         width: double.infinity,
                         height: 48,
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.brand, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.sm))),
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.ink, foregroundColor: AppColors.bg, minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.sm))),
                           onPressed: available > 0 ? () => _requestPayout(available) : null,
                           icon: const Icon(Icons.payments_rounded, size: 18),
                           label: const Text('Request payout', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -155,7 +155,7 @@ class _CreatorDashboardState extends State<CreatorDashboard> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.ink)),
                               const SizedBox(height: 2),
-                              Text('${c.category ?? c.genre ?? ''} · ${c.downloads} downloads', style: const TextStyle(color: AppColors.mut, fontSize: 12)),
+                              Text([if ((c.category ?? c.genre ?? '').isNotEmpty) c.category ?? c.genre, '${c.downloads} downloads'].join(', '), style: const TextStyle(color: AppColors.mut, fontSize: 12)),
                               if (c.reviewNote != null) Text('“${c.reviewNote}”', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.err, fontSize: 11, fontStyle: FontStyle.italic)),
                             ]),
                           ),
@@ -233,9 +233,9 @@ class _PayoutRequestScreenState extends State<PayoutRequestScreen> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(R.surface)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('AVAILABLE BALANCE', style: TextStyle(color: Colors.white70, fontFamily: kMono, fontWeight: FontWeight.w500, fontSize: 11, letterSpacing: 1)),
+              const Text('Available balance', style: TextStyle(color: AppColors.onBrand, fontFamily: kSans, fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 4),
-              Text('\$${widget.available.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w600, letterSpacing: -1)),
+              Text('\$${widget.available.toStringAsFixed(2)}', style: T.bigNumber),
             ]),
           ),
           const SizedBox(height: 20),

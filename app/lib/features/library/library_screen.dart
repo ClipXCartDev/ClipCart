@@ -19,6 +19,12 @@ import '../home/home_shell.dart';
 /// §22 My Clips — the tab body (no bottom nav; lives inside home_shell). A
 /// segmented view over two collections the user owns: Created (on-device
 /// rendered exports) and Liked (hearted catalog clips).
+/// The two parts of My Clips. Drafts live in the Editor tab.
+enum LibraryPart { exported, liked }
+
+/// Set to open My Clips on a given part - the player does, after an export.
+final ValueNotifier<LibraryPart?> libraryShow = ValueNotifier<LibraryPart?>(null);
+
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key, this.tabIndex = 3});
   final int tabIndex;
@@ -36,7 +42,7 @@ class _Export {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  int _seg = 0; // 0 = Created (exports), 1 = Liked (favorites)
+  LibraryPart _part = LibraryPart.exported;
   late Future<List<Clip>> _liked;
   late Future<List<_Export>> _exports;
 
@@ -46,6 +52,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _reloadLiked();
     _exports = _loadExports();
     homeTab.addListener(_onTab);
+    libraryShow.addListener(_onShow);
+  }
+
+  void _onShow() {
+    final p = libraryShow.value;
+    if (p == null || !mounted) return;
+    setState(() {
+      _part = p;
+      if (p == LibraryPart.exported) _exports = _loadExports();
+    });
+    libraryShow.value = null;
   }
 
   void _onTab() {
@@ -58,6 +75,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void dispose() {
     homeTab.removeListener(_onTab);
+    libraryShow.removeListener(_onShow);
     super.dispose();
   }
 
@@ -93,13 +111,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
           const ScreenHeader(title: 'My Clips'),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-            child: Segmented<int>(
-              value: _seg,
-              items: const [(0, 'Created'), (1, 'Liked')],
-              onChanged: (v) => setState(() => _seg = v),
+            child: Segmented<LibraryPart>(
+              value: _part,
+              items: const [(LibraryPart.exported, 'Created'), (LibraryPart.liked, 'Liked')],
+              onChanged: (v) => setState(() => _part = v),
             ),
           ),
-          Expanded(child: _seg == 0 ? _createdView() : _likedView()),
+          Expanded(
+            child: switch (_part) {
+              LibraryPart.exported => _createdView(),
+              LibraryPart.liked => _likedView(),
+            },
+          ),
         ]),
       ),
     );
@@ -108,13 +131,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ── Created (on-device exports) ────────────────────────────────────────────
   Widget _createdView() {
     return RefreshIndicator(
-      color: AppColors.brand,
+      color: AppColors.ink,
       onRefresh: () async => setState(() { _exports = _loadExports(); }),
       child: FutureBuilder<List<_Export>>(
         future: _exports,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+            return const Center(child: CircularProgressIndicator(color: AppColors.ink));
           }
           final items = snap.data ?? [];
           if (items.isEmpty) {
@@ -157,13 +180,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(_name(e),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink)),
                 const SizedBox(height: 5),
                 Text(_meta(e), style: T.dataMuted),
                 const SizedBox(height: 9),
-                StatusPill.gold('Exported · final'),
+                StatusPill.gold('Exported'),
               ]),
             ),
             const SizedBox(width: 4),
@@ -256,7 +279,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ── Liked (favorited catalog clips) ────────────────────────────────────────
   Widget _likedView() {
     return RefreshIndicator(
-      color: AppColors.brand,
+      color: AppColors.ink,
       onRefresh: () async => _reloadLiked(),
       child: FutureBuilder<List<Clip>>(
         future: _liked,
@@ -277,7 +300,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           }
           return LayoutBuilder(builder: (context, c) {
             final itemW = (c.maxWidth - 40 - 14) / 2;
-            final extent = itemW * 13 / 9 + 60;
+            final extent = itemW * 13 / 9 + 76; // room for a two-line title
             return GridView.builder(
               padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.of(context).viewPadding.bottom),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -328,7 +351,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: Container(
                   width: 26,
                   height: 26,
-                  decoration: const BoxDecoration(color: Color(0x99141129), shape: BoxShape.circle),
+                  decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
                   child: const Icon(Icons.favorite_rounded, size: 13, color: Colors.white),
                 ),
               ),
@@ -350,9 +373,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(clip.title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  style: const TextStyle(fontFamily: kSans, fontSize: 13, height: 1.25, fontWeight: FontWeight.w600, color: AppColors.ink)),
               const SizedBox(height: 3),
               Text(clip.category ?? clip.genre ?? clip.language,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: T.caption),
@@ -370,13 +393,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final d = e.modified;
     final hh = d.hour % 12 == 0 ? 12 : d.hour % 12;
     final ap = d.hour < 12 ? 'AM' : 'PM';
-    if (base.startsWith('clip_')) return 'Export · ${d.day} ${m[d.month - 1]}, $hh:${d.minute.toString().padLeft(2, '0')} $ap';
+    if (base.startsWith('clip_')) return 'Exported ${d.day} ${m[d.month - 1]}, $hh:${d.minute.toString().padLeft(2, '0')} $ap';
     return base.replaceAll('.mp4', '');
   }
 
   String _meta(_Export e) {
     const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${e.sizeMb.toStringAsFixed(1)} MB · ${e.modified.day} ${m[e.modified.month - 1]}';
+    return '${e.sizeMb.toStringAsFixed(1)} MB, ${e.modified.day} ${m[e.modified.month - 1]}';
   }
 
   Future<void> _openDetail(_Export e) async {
@@ -480,7 +503,7 @@ class _ExportDetailState extends State<_ExportDetail> {
                 onTap: () => setState(() { _vc!.value.isPlaying ? _vc!.pause() : _vc!.play(); }),
                 child: AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!)),
               )
-            : const CircularProgressIndicator(color: AppColors.brand),
+            : const CircularProgressIndicator(color: AppColors.ink),
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(

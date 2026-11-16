@@ -134,13 +134,8 @@ class _QueryCta extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF6B54C9), Color(0xFF4A38A6)],
-          ),
+          color: AppColors.brand,
           borderRadius: BorderRadius.circular(R.large),
-          boxShadow: [BoxShadow(color: AppColors.brand.withValues(alpha: 0.26), blurRadius: 16, offset: const Offset(0, 7))],
         ),
         clipBehavior: Clip.antiAlias,
         child: Material(
@@ -155,21 +150,21 @@ class _QueryCta extends StatelessWidget {
                   width: 44,
                   height: 44,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(R.inner)),
-                  child: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white, size: 20),
+                  decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(R.inner)),
+                  child: const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.ink, size: 20),
                 ),
                 const SizedBox(width: 13),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     const Text('Chat with support',
-                        style: TextStyle(fontFamily: kSans, fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white)),
+                        style: TextStyle(fontFamily: kSans, fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onBrand)),
                     const SizedBox(height: 4),
-                    Text('A real person replies here · within 6 working hours',
-                        style: TextStyle(fontFamily: kSans, fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75))),
+                    Text('A person replies within 6 working hours',
+                        style: TextStyle(fontFamily: kSans, fontSize: 11.5, color: AppColors.onBrand)),
                   ]),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.chevron_right_rounded, color: Colors.white.withValues(alpha: 0.75), size: 22),
+                Icon(Icons.chevron_right_rounded, color: AppColors.onBrand, size: 22),
               ]),
             ),
           ),

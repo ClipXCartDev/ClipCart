@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -12,7 +13,9 @@ import '../../core/ui_kit.dart';
 import '../../models/clip.dart';
 import '../../services/billing_service.dart';
 import '../../services/catalog_service.dart';
+import '../../widgets/fun_fx.dart';
 import '../home/home_shell.dart';
+import '../library/library_screen.dart' show LibraryPart, libraryShow;
 
 /// Deep-link entry (/clip/:slug): fetch one clip, show it in the player.
 class ClipPlayerScreen extends StatelessWidget {
@@ -27,7 +30,7 @@ class ClipPlayerScreen extends StatelessWidget {
         future: context.read<CatalogService>().getClip(slug),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator(color: AppColors.brand));
+            return const Center(child: CircularProgressIndicator(color: EdColors.brand));
           }
           if (snap.hasError || !snap.hasData) {
             return SafeArea(
@@ -43,7 +46,7 @@ class ClipPlayerScreen extends StatelessWidget {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text('Could not load clip', style: TextStyle(color: Colors.grey.shade400)),
                     const SizedBox(height: 12),
-                    TextButton(onPressed: () => context.go('/home'), child: const Text('Go home', style: TextStyle(color: AppColors.brand))),
+                    TextButton(onPressed: () => context.go('/home'), child: const Text('Go home', style: TextStyle(color: EdColors.brand))),
                   ]),
                 ),
               ]),
@@ -74,6 +77,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
   final Map<int, VideoPlayerController> _ctrls = {};
   final Map<int, bool> _loading = {};
   final Set<String> _faved = {}; // clip ids saved this session (optimistic)
+  final _heartKey = GlobalKey();
   // Client: audio should play by default (not muted). Only the CURRENT clip is
   // audible — neighbours stay muted via the `i == _current` gate in _sync/_ensure.
   bool _muted = false;
@@ -132,6 +136,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
 
   /// Leave the player and land on My Clips (the exported video lives there).
   void _viewExports() {
+    libraryShow.value = LibraryPart.exported;
     homeTab.value = 3;
     if (context.canPop()) context.pop();
   }
@@ -311,180 +316,120 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
       );
     }
     final clip = widget.clips[_current.clamp(0, widget.clips.length - 1)];
-    final saved = _faved.contains(clip.id);
+    final pad = MediaQuery.of(context).padding;
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(
-          child: Stack(children: [
+      body: Stack(children: [
+        // the clip fills the screen; everything else floats over it
         PageView.builder(
           controller: _pc,
           scrollDirection: Axis.vertical,
           itemCount: widget.clips.length,
           onPageChanged: (i) {
-            setState(() => _current = i); // refresh chrome for the new page at once
+            setState(() {
+              _current = i; // refresh the overlay for the new page at once
+              _titleOpen = false;
+            });
             _sync();
             _loadEditState(widget.clips[i]);
           },
           itemBuilder: (context, i) => _page(widget.clips[i], i),
         ),
-        // ── top scrim: status-bar legibility (media scrim — the only allowed gradient) ──
+        // top: a soft shade so the glass buttons read on a bright frame
         const Positioned(
           top: 0, left: 0, right: 0,
           child: IgnorePointer(
             child: SizedBox(
-              height: 120,
+              height: 130,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x73141129), Color(0x00141129)],
+                    colors: [Color(0x99000000), Color(0x00000000)],
                   ),
                 ),
               ),
             ),
           ),
         ),
-        // ── top row (h48): glass back · glass mute · glass heart ──
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SizedBox(
-              height: 48,
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                CircleIconBtn(
-                  Icons.arrow_back_rounded,
-                  size: H.mediaIconBtn,
-                  glass: true,
-                  onTap: () => context.canPop() ? context.pop() : context.go('/home'),
-                ),
-                Row(children: [
-                  CircleIconBtn(
-                    _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    size: H.mediaIconBtn,
-                    glass: true,
-                    onTap: _toggleMute,
-                  ),
-                  const SizedBox(width: 8),
-                  CircleIconBtn(
-                    saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                    size: H.mediaIconBtn,
-                    glass: true,
-                    iconColor: saved ? AppColors.brand : Colors.white,
-                    onTap: () => _toggleFav(clip),
-                  ),
-                ]),
-              ]),
+        Positioned(
+          top: pad.top + 6, left: 14, right: 14,
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            CircleIconBtn(
+              Icons.arrow_back_rounded,
+              size: H.mediaIconBtn + 4,
+              glass: true,
+              onTap: () => context.canPop() ? context.pop() : context.go('/home'),
             ),
-          ),
-        ),
+            CircleIconBtn(
+              _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              size: H.mediaIconBtn + 4,
+              glass: true,
+              onTap: _toggleMute,
+            ),
           ]),
         ),
-        // ── bottom bar on paper: status block + single Edit/Unlock button ──
-        _bottomBar(clip),
+        // bottom: what the clip is and the one thing to do with it
+        Positioned(left: 0, right: 0, bottom: 0, child: _overlay(clip)),
       ]),
     );
   }
 
-  // The clip fills the whole screen; the caption + scrubber ride on the video
-  // just above the paper bottom bar.
+  // The clip, as big as the screen allows: a vertical clip covers it edge to
+  // edge; a wide one sits whole across the middle over a blur of itself.
   Widget _page(Clip clip, int i) {
     final c = _ctrls[i];
     final ready = c != null && c.value.isInitialized;
-    return GestureDetector(
-      onTap: () {
-        if (c == null) return;
-        setState(() { c.value.isPlaying ? c.pause() : c.play(); });
-      },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // blurred fill behind — fills the screen with no black bars
-          if (clip.thumb != null)
+    void toggle() {
+      if (c == null) return;
+      setState(() { c.value.isPlaying ? c.pause() : c.play(); });
+    }
+
+    return LayoutBuilder(builder: (context, box) {
+      final screen = box.maxWidth / box.maxHeight;
+      final aspect = ready && c.value.aspectRatio > 0 ? c.value.aspectRatio : 9 / 16;
+      // close enough to the screen's shape that cropping costs nothing worth keeping
+      final cover = aspect <= screen * 1.35;
+      return GestureDetector(
+        onTap: toggle,
+        child: Stack(fit: StackFit.expand, children: [
+          if (!cover && clip.thumb != null)
             ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-              child: CachedNetworkImage(imageUrl: clip.thumb!, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fill()),
+              imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+              child: Opacity(
+                opacity: 0.7,
+                child: CachedNetworkImage(imageUrl: clip.thumb!, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fill()),
+              ),
             )
           else
             _fill(),
-          // the actual video/thumbnail — CONTAIN so the WHOLE frame is visible (no crop)
+          // a wide clip sits a little above centre, in the space the title and
+          // button below leave clear
           if (ready)
             FittedBox(
-              fit: BoxFit.contain,
+              fit: cover ? BoxFit.cover : BoxFit.contain,
+              alignment: cover ? Alignment.center : const Alignment(0, -0.42),
               child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
             )
           else if (clip.thumb != null)
-            CachedNetworkImage(imageUrl: clip.thumb!, fit: BoxFit.contain, errorWidget: (_, __, ___) => const SizedBox.shrink())
+            CachedNetworkImage(
+              imageUrl: clip.thumb!,
+              fit: cover ? BoxFit.cover : BoxFit.contain,
+              alignment: cover ? Alignment.center : const Alignment(0, -0.42),
+              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+            )
           else
-            const Center(child: CircularProgressIndicator(color: AppColors.brand)),
-          // subtle bottom fade for caption/scrubber legibility (allowed media scrim)
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.center,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00141129), Color(0x8C141129)],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          // centred play button — only while PAUSED (Instagram-style). A permanent
-          // white disc over a playing clip read as a stuck overlay in the QA recording.
+            const Center(child: CircularProgressIndicator(color: EdColors.brand)),
+          // only while paused: a permanent disc over a playing clip reads as stuck
           if (ready && !c.value.isPlaying)
-            Center(
-              child: GlassPlayButton(
-                playing: c.value.isPlaying,
-                size: 64,
-                onTap: () => setState(() { c.value.isPlaying ? c.pause() : c.play(); }),
-              ),
-            ),
-          // caption + scrubber, directly on the video near the bottom
-          Positioned(
-            left: 20, right: 20, bottom: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  clip.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: kSans, fontSize: 14.5, height: 1.45, fontWeight: FontWeight.w600, color: Colors.white,
-                    shadows: [Shadow(color: Color(0x80000000), blurRadius: 4, offset: Offset(0, 1))],
-                  ),
-                ),
-                // Source line — movie/show + genre, when the clip carries either.
-                // Data was already there and already searchable; this is the only
-                // place it was never actually shown.
-                if ((clip.movieName ?? '').isNotEmpty || (clip.genre ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    [if ((clip.movieName ?? '').isNotEmpty) clip.movieName, if ((clip.genre ?? '').isNotEmpty) clip.genre].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: kMono, fontSize: 11, height: 1.0, fontWeight: FontWeight.w500, color: Color(0xCCFFFFFF),
-                      shadows: [Shadow(color: Color(0x80000000), blurRadius: 4, offset: Offset(0, 1))],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (ready) _scrubber(c),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+            Center(child: GlassPlayButton(playing: false, size: 66, onTap: toggle)),
+        ]),
+      );
+    });
   }
 
-  // 3px track (white .35) + white fill + 11px knob + mono timecode. Real seek.
+  // A thin bar along the bottom edge; tap or drag it to seek.
   Widget _scrubber(VideoPlayerController c) {
     void seekTo(double frac, int durMs) {
       c.seekTo(Duration(milliseconds: (frac.clamp(0.0, 1.0) * durMs).round()));
@@ -496,160 +441,228 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
         final durMs = v.duration.inMilliseconds;
         final posMs = durMs == 0 ? 0 : v.position.inMilliseconds.clamp(0, durMs);
         final frac = durMs == 0 ? 0.0 : posMs / durMs;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LayoutBuilder(
-              builder: (context, cons) {
-                final w = cons.maxWidth;
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => seekTo(d.localPosition.dx / w, durMs),
-                  onHorizontalDragUpdate: (d) => seekTo(d.localPosition.dx / w, durMs),
-                  child: SizedBox(
-                    height: 16, // touch target around the 3px track
-                    child: Stack(
-                      alignment: Alignment.centerLeft,
-                      children: [
-                        Container(
-                          height: 3,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(R.pill),
-                          ),
-                        ),
-                        Container(
-                          height: 3,
-                          width: (w * frac).clamp(0.0, w),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(R.pill),
-                          ),
-                        ),
-                        Positioned(
-                          left: (w * frac - 5.5).clamp(0.0, w - 11),
-                          child: Container(
-                            width: 11, height: 11,
-                            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                          ),
-                        ),
-                      ],
-                    ),
+        return Semantics(
+          label: 'Position ${_fmt(v.position)} of ${_fmt(v.duration)}',
+          child: LayoutBuilder(builder: (context, cons) {
+            final w = cons.maxWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => seekTo(d.localPosition.dx / w, durMs),
+              onHorizontalDragUpdate: (d) => seekTo(d.localPosition.dx / w, durMs),
+              child: SizedBox(
+                height: 16, // touch target around the 3px track
+                child: Stack(alignment: Alignment.centerLeft, children: [
+                  Container(
+                    height: 3,
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(2)),
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${_fmt(v.position)} / ${_fmt(v.duration)}',
-              style: const TextStyle(fontFamily: kMono, fontSize: 10.5, color: Colors.white),
-            ),
-          ],
+                  Container(
+                    height: 3,
+                    width: (w * frac).clamp(0.0, w),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
+                  ),
+                ]),
+              ),
+            );
+          }),
         );
       },
     );
   }
 
-  Widget _bottomBar(Clip clip) {
+  bool _titleOpen = false;
+
+  /// Everything about this clip, floating on a shade over the bottom of the
+  /// footage. The button names the one next step for this clip.
+  Widget _overlay(Clip clip) {
     final editable = _editableFor(clip);
     final st = _edit[clip.id];
     final charged = st?['charged'] == true;
     final exported = st?['exported'] == true;
     final credits = _clipCredits(clip);
+    final saved = _faved.contains(clip.id);
     // Until the plan + this clip's state are known, show a neutral "checking"
-    // row — a Pro member must never see "Unlock" for a second and get bounced
+    // state: a Pro member must never see "Unlock" for a second and get bounced
     // to the plans page.
     final checking = _subLoading || (editable && st == null && _stateLoading.contains(clip.id));
     // One edit == one purchase: the button reflects exactly where this clip is.
-    final String title, sub, label;
+    final String note, label;
     final VoidCallback? onTap;
+    Future<void> plans() async {
+      await context.push('/plans');
+      if (mounted) { _loadSub(force: true); _loadEditState(clip, force: true); }
+    }
+
     if (checking) {
-      title = 'Checking your plan…';
-      sub = 'One moment';
-      label = '…';
+      note = 'Checking your plan…';
+      label = 'Edit this clip';
       onTap = null;
     } else if (exported) {
-      title = 'Exported · final';
-      sub = 'This clip was edited and exported';
-      label = 'View';
+      note = 'You exported this clip. It is final.';
+      label = 'View export';
       onTap = _viewExports;
     } else if (charged) {
-      title = 'Edit in progress';
-      sub = 'Resume your edit — no extra credit';
-      label = 'Continue';
+      note = 'Your edit is saved. Carry on, no extra credit.';
+      label = 'Continue editing';
       onTap = () => _openEditor(clip);
     } else if (!editable) {
-      title = 'Preview only';
-      sub = 'Subscribe to edit and export';
-      label = 'Unlock';
-      onTap = () async { await context.push('/plans'); if (mounted) { _loadSub(force: true); _loadEditState(clip, force: true); } };
+      note = 'A Pro clip. Subscribe to edit and export it.';
+      label = 'Subscribe to edit';
+      onTap = plans;
     } else if (_hasPlan && credits != null && credits <= 0) {
       // Only a plan has credits to run out of.
-      title = 'No credits left';
-      sub = 'Renew your plan to edit more clips';
-      label = 'Renew';
-      onTap = () async { await context.push('/plans'); if (mounted) { _loadSub(force: true); _loadEditState(clip, force: true); } };
+      note = 'No credits left. Renew to edit more clips.';
+      label = 'Renew plan';
+      onTap = plans;
     } else if (!_hasPlan) {
-      title = 'Ready to edit';
-      sub = 'Free export — carries the mark and your handle';
-      label = 'Edit';
+      note = 'Free export, with the ClipCart mark and your handle.';
+      label = 'Edit this clip';
       onTap = () => _showCreditSheet(clip);
     } else {
-      title = 'Ready to edit';
-      sub = 'Opening the editor uses 1 credit';
-      label = 'Edit';
+      note = credits == null ? 'Included in your plan.' : 'Uses 1 of your $credits credits.';
+      label = 'Edit this clip';
       onTap = () => _showCreditSheet(clip);
     }
-    return Container(
-      width: double.infinity,
+
+    final kind = (clip.genre ?? '').isNotEmpty ? clip.genre! : (clip.category ?? '');
+    final chips = <String>[
+      if ((clip.movieName ?? '').isNotEmpty) clip.movieName!,
+      if (kind.isNotEmpty) kind,
+      if ((clip.durationSec ?? 0) > 0) clip.durationLabel,
+      if ((clip.editorName ?? '').isNotEmpty) 'by ${clip.editorName}',
+    ];
+    final c = _ctrls[_current];
+    final bottom = MediaQuery.of(context).padding.bottom;
+    const titleStyle = TextStyle(
+      fontFamily: kSans, fontSize: 19, height: 1.25, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: Colors.white,
+      shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)],
+    );
+    return DecoratedBox(
       decoration: const BoxDecoration(
-        color: AppColors.bg,
-        border: Border(top: BorderSide(color: AppColors.line)),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00000000), Color(0xB3000000), Color(0xF2000000)],
+          stops: [0.0, 0.42, 1.0],
+        ),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-          // Explicit widths via LayoutBuilder — the surrounding Column ([Expanded
-          // video, bar]) can trigger intrinsic sizing of a Row+Expanded, which
-          // measured the text at 1-char width (it rendered vertically). Sizing the
-          // text column explicitly sidesteps that entirely.
-          child: LayoutBuilder(builder: (context, cons) {
-            const btnW = 104.0, gap = 16.0;
-            final textW = cons.maxWidth.isFinite ? (cons.maxWidth - btnW - gap).clamp(0.0, double.infinity) : 180.0;
-            return Row(mainAxisSize: MainAxisSize.max, crossAxisAlignment: CrossAxisAlignment.center, children: [
-              SizedBox(
-                width: textW,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
-                    const SizedBox(height: 4),
-                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, fontSize: 11.5, height: 1.3, fontWeight: FontWeight.w400, color: AppColors.inkMuted)),
-                  ],
-                ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 70, 16, bottom + 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (clip.isPro) const Padding(padding: EdgeInsets.only(bottom: 8), child: ProBadge(size: ProSize.medium)),
+          // The title is the clip's caption: two lines, and the rest a tap away
+          // rather than cut off mid-joke.
+          LayoutBuilder(builder: (context, box) {
+            final tp = TextPainter(
+              text: TextSpan(text: clip.title, style: titleStyle),
+              maxLines: 2,
+              textDirection: TextDirection.ltr,
+              textScaler: MediaQuery.textScalerOf(context),
+            )..layout(maxWidth: box.maxWidth);
+            final long = tp.didExceedMaxLines;
+            tp.dispose();
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: long ? () => setState(() => _titleOpen = !_titleOpen) : null,
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                alignment: Alignment.topLeft,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(clip.title, maxLines: _titleOpen ? null : 2, overflow: _titleOpen ? null : TextOverflow.ellipsis, style: titleStyle),
+                  if (long)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(_titleOpen ? 'less' : 'more',
+                          style: const TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xCCFFFFFF))),
+                    ),
+                ]),
               ),
-              const SizedBox(width: gap),
-              SizedBox(
-                width: btnW, height: 50,
+            );
+          }),
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final t in chips)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(R.pill),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0x26FFFFFF),
+                        borderRadius: BorderRadius.circular(R.pill),
+                        border: Border.all(color: const Color(0x1FFFFFFF)),
+                      ),
+                      child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: kSans, fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white)),
+                    ),
+                  ),
+                ),
+            ]),
+          ],
+          const SizedBox(height: 10),
+          Text(note, style: const TextStyle(fontFamily: kSans, fontSize: 13, height: 1.3, color: Color(0xB3FFFFFF))),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: SizedBox(
+                height: 52,
                 child: FilledButton(
                   onPressed: onTap,
                   style: FilledButton.styleFrom(
-                    backgroundColor: exported || checking ? AppColors.surfaceHover2 : AppColors.brand,
-                    foregroundColor: exported || checking ? AppColors.ink : Colors.white,
-                    disabledBackgroundColor: AppColors.surfaceHover2,
-                    disabledForegroundColor: AppColors.inkMuted,
-                    padding: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(R.button)),
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0B0B0D),
+                    disabledBackgroundColor: const Color(0x33FFFFFF),
+                    disabledForegroundColor: const Color(0x99FFFFFF),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontFamily: kSans, fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  child: Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 15.5, fontWeight: FontWeight.w600)),
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
-            ]);
-          }),
-        ),
+            ),
+            const SizedBox(width: 10),
+            Semantics(
+              button: true,
+              toggled: saved,
+              label: saved ? 'Liked' : 'Like this clip',
+              child: ClipRRect(
+                key: _heartKey,
+                borderRadius: BorderRadius.circular(16),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Material(
+                    color: const Color(0x26FFFFFF),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: Color(0x26FFFFFF)),
+                    ),
+                    child: InkWell(
+                      onTap: () {
+                        // a like gets a burst of reactions; an unlike just goes quiet
+                        if (!_faved.contains(clip.id)) {
+                          final box = _heartKey.currentContext?.findRenderObject() as RenderBox?;
+                          if (box != null) EmojiFx.burst(context, box.localToGlobal(Offset.zero) & box.size);
+                        }
+                        _toggleFav(clip);
+                      },
+                      child: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: Icon(saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            size: 24, color: saved ? const Color(0xFFFF4D67) : Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          if (c != null && c.value.isInitialized) _scrubber(c) else const SizedBox(height: 16),
+        ]),
       ),
     );
   }
@@ -661,7 +674,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
       Widget point(IconData icon, String text) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(icon, size: 17, color: AppColors.brand),
+              Icon(icon, size: 17, color: AppColors.ink),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(text,
@@ -678,14 +691,14 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
           Container(
             width: 44, height: 44, alignment: Alignment.center,
             decoration: BoxDecoration(color: AppColors.brandTint, borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.auto_awesome_rounded, size: 22, color: AppColors.brand),
+            child: const Icon(Icons.edit_outlined, size: 22, color: AppColors.ink),
           ),
           const SizedBox(height: 16),
           const Text('Edit this clip for free',
-              style: TextStyle(fontFamily: kSans, fontSize: 21, fontWeight: FontWeight.w600, letterSpacing: -0.6, color: AppColors.ink)),
+              style: TextStyle(fontFamily: kSans, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: AppColors.ink)),
           const SizedBox(height: 12),
           point(Icons.branding_watermark_outlined, 'Free exports carry the ClipCart mark.'),
-          point(Icons.alternate_email_rounded, 'Add your handle — it goes on the clip, and the export needs it.'),
+          point(Icons.alternate_email_rounded, 'Add your handle. It goes on the clip, and the export needs it.'),
           point(Icons.lock_outline_rounded, 'Once you export, this clip is final and cannot be re-edited.'),
           const SizedBox(height: 10),
           PrimaryBtn('Open editor', onTap: () {
@@ -722,19 +735,19 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
           Container(
             width: 44, height: 44, alignment: Alignment.center,
             decoration: BoxDecoration(color: AppColors.brandTint, borderRadius: BorderRadius.circular(12)),
-            child: Icon(unlimited ? Icons.auto_awesome_rounded : Icons.toll_outlined,
-                size: 22, color: AppColors.brand),
+            child: Icon(unlimited ? Icons.all_inclusive_rounded : Icons.toll_outlined,
+                size: 22, color: AppColors.ink),
           ),
           const SizedBox(height: 16),
           Text(
             unlimited ? 'Open this clip in the editor?' : 'Opening the editor uses 1 credit',
-            style: const TextStyle(fontFamily: kSans, fontSize: 21, fontWeight: FontWeight.w600, letterSpacing: -0.6, color: AppColors.ink),
+            style: const TextStyle(fontFamily: kSans, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: AppColors.ink),
           ),
           const SizedBox(height: 10),
           Text(
             unlimited
-                ? 'You can keep editing it as long as you like — but once you export, this clip is final and cannot be re-edited.'
-                : 'The credit is charged once for this clip. You can keep editing it as long as you like — but once you export, this clip is final and cannot be re-edited.',
+                ? 'You can keep editing it as long as you like. Once you export, this clip is final and cannot be edited again.'
+                : 'The credit is charged once for this clip. You can keep editing it as long as you like. Once you export, this clip is final and cannot be edited again.',
             style: const TextStyle(fontFamily: kSans, fontSize: 13.5, height: 1.55, fontWeight: FontWeight.w400, color: AppColors.inkMuted),
           ),
           // On an unlimited plan there is no before-and-after to show: it read
@@ -749,7 +762,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
               child: Column(children: [
                 _creditRow('Credits left now', leftLabel, AppColors.ink),
                 const Divider(height: 1, thickness: 1, color: AppColors.brandBorder, indent: 16, endIndent: 16),
-                _creditRow('After opening', afterLabel, AppColors.brand),
+                _creditRow('After opening', afterLabel, AppColors.ink),
               ]),
             ),
           ],
@@ -778,7 +791,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
     if (endDate == null) return null;
     final daysLeft = endDate.difference(DateTime.now()).inHours / 24;
     if (daysLeft <= 0) return null;
-    if (left <= 0) return 'No credits left · renews in ${daysLeft.round()}d';
+    if (left <= 0) return 'No credits left. Renews in ${daysLeft.round()} days';
     final perDay = left / daysLeft;
     return perDay >= 1 ? '≈${perDay.round()}/day left to stay on pace' : '${daysLeft.round()}d of edits left at this pace';
   }
@@ -787,7 +800,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(children: [
           Expanded(child: Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 13.5, fontWeight: FontWeight.w500, color: AppColors.brandInk))),
-          Text(value, style: TextStyle(fontFamily: kMono, fontSize: 14, fontWeight: FontWeight.w600, color: valueColor)),
+          Text(value, style: TextStyle(fontFamily: kSans, fontSize: 15, fontWeight: FontWeight.w800, color: valueColor)),
         ]),
       );
 
@@ -797,5 +810,5 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _fill() => const DecoratedBox(decoration: BoxDecoration(color: AppColors.mediaPlaceholder));
+  Widget _fill() => const DecoratedBox(decoration: BoxDecoration(color: EdColors.mediaPlaceholder));
 }

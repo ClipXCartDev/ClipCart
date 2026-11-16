@@ -1,253 +1,194 @@
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/api_client.dart';
 import '../../core/brand_logo.dart';
+import '../../core/runtime_config.dart';
 import '../../core/theme.dart';
 
-/// §01 Onboarding — a minimal, premium brand intro. Deep-violet field, a large
-/// depth-lit "C" logo with a breathing glow, the wordmark + tagline, and the two
-/// auth CTAs. No video, no chips — the mark is the hero (spec §5, no carousel).
+/// The first screen anyone sees.
+///
+/// The product is the picture: three clips from the catalogue dealt out as
+/// posters, then one line on what you do
+/// with them and the two ways in. Without a connection the cards are blank
+/// and the screen still works.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> with TickerProviderStateMixin {
-  late final AnimationController _ambient; // loops (glow pulse + drifting orbs)
-  late final AnimationController _enter;   // one-shot staged reveal
-
-  late final Animation<double> _logoFade;
-  late final Animation<double> _logoScale;
-  late final Animation<double> _ringDraw;
-  late final Animation<double> _wordFade;
-  late final Animation<double> _wordSlide;
-  late final Animation<double> _tagFade;
-  late final Animation<double> _ctaFade;
-  late final Animation<double> _ctaSlide;
+class _OnboardingScreenState extends State<OnboardingScreen> with SingleTickerProviderStateMixin {
+  // the one moment of motion: the cards are dealt out from a stack
+  late final AnimationController _deal =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 750));
+  List<({String thumb, String? title})> _clips = const [];
 
   @override
   void initState() {
     super.initState();
-    _ambient = AnimationController(vsync: this, duration: const Duration(seconds: 9))..repeat();
-    _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700))..forward();
+    _load();
+  }
 
-    _logoFade = CurvedAnimation(parent: _enter, curve: const Interval(0.00, 0.28, curve: Curves.easeOut));
-    _logoScale = Tween<double>(begin: 0.66, end: 1.0)
-        .animate(CurvedAnimation(parent: _enter, curve: const Interval(0.00, 0.56, curve: Curves.easeOutBack)));
-    _ringDraw = CurvedAnimation(parent: _enter, curve: const Interval(0.10, 0.66, curve: Curves.easeOutCubic));
-    _wordFade = CurvedAnimation(parent: _enter, curve: const Interval(0.42, 0.68, curve: Curves.easeOut));
-    _wordSlide = Tween<double>(begin: 18, end: 0)
-        .animate(CurvedAnimation(parent: _enter, curve: const Interval(0.42, 0.74, curve: Curves.easeOutCubic)));
-    _tagFade = CurvedAnimation(parent: _enter, curve: const Interval(0.56, 0.82, curve: Curves.easeOut));
-    _ctaFade = CurvedAnimation(parent: _enter, curve: const Interval(0.70, 1.0, curve: Curves.easeOut));
-    _ctaSlide = Tween<double>(begin: 22, end: 0)
-        .animate(CurvedAnimation(parent: _enter, curve: const Interval(0.70, 1.0, curve: Curves.easeOutCubic)));
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _deal.value = 1;
+    } else if (!_deal.isAnimating && _deal.value == 0) {
+      _deal.forward();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await context.read<ApiClient>().dio.get('/showcase');
+      final items = ((r.data as Map)['items'] as List?) ?? const [];
+      final clips = [
+        for (final i in items)
+          if (i is Map && i['thumb'] is String)
+            (thumb: RuntimeConfig.absolute(i['thumb'] as String), title: i['title'] as String?),
+      ];
+      if (mounted && clips.isNotEmpty) setState(() => _clips = clips);
+    } catch (_) {/* the cards stay blank */}
   }
 
   @override
   void dispose() {
-    _ambient.dispose();
-    _enter.dispose();
+    _deal.dispose();
     super.dispose();
   }
+
+  String? _thumb(int i) => _clips.isEmpty ? null : _clips[i % _clips.length].thumb;
 
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.of(context).padding;
     return Scaffold(
-      backgroundColor: const Color(0xFF1B1540),
-      body: SizedBox.expand(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // ── background: violet field + drifting glow orbs ──
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.28),
-                  radius: 1.25,
-                  colors: [Color(0xFF4B3AA0), Color(0xFF2A2160), Color(0xFF15102F)],
-                  stops: [0.0, 0.5, 1.0],
+      backgroundColor: AppColors.bg,
+      body: Padding(
+        padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+            child: Row(children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: AppColors.signal, borderRadius: BorderRadius.circular(9)),
+                child: const ClipCartLogo(size: 26),
+              ),
+              const SizedBox(width: 9),
+              const Text('ClipCart', style: TextStyle(fontFamily: kSans, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: AppColors.ink)),
+            ]),
+          ),
+          Expanded(
+            child: ExcludeSemantics(
+              child: LayoutBuilder(builder: (context, box) {
+                // the deck is drawn for a 390-wide phone and scaled to fit
+                final s = math.min(box.maxWidth / 390, box.maxHeight / 470).clamp(0.45, 1.25);
+                return Center(
+                  child: SizedBox(
+                    width: 390 * s,
+                    height: 470 * s,
+                    child: AnimatedBuilder(
+                      animation: _deal,
+                      builder: (context, _) {
+                        final t = Curves.easeOutBack.transform(_deal.value);
+                        Widget place(double left, double top, double deg, Widget card) => Positioned(
+                              left: (195 - 109 + (left - 195 + 109) * t) * s,
+                              top: (64 + (top - 64) * t) * s,
+                              child: Transform.rotate(angle: deg * t * math.pi / 180, child: card),
+                            );
+                        return Stack(clipBehavior: Clip.none, children: [
+                          place(40, 40, -8, _DeckCard(width: 172 * s, thumb: _thumb(1))),
+                          place(178, 24, 7, _DeckCard(width: 172 * s, thumb: _thumb(2))),
+                          place(86, 64, -1.5, _DeckCard(width: 218 * s, thumb: _thumb(0))),
+                        ]);
+                      },
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Funny movie clips, ready to make yours.',
+                  style: TextStyle(fontFamily: kSans, fontSize: 34, height: 1.06, fontWeight: FontWeight.w800, letterSpacing: -1.1, color: AppColors.ink)),
+              SizedBox(height: 12),
+              Text('Pick a clip, put your captions and logo on it, and export it in a minute.',
+                  style: TextStyle(fontFamily: kSans, fontSize: 16, height: 1.45, color: AppColors.inkMuted)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 14),
+            child: Column(children: [
+              SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: FilledButton(
+                  onPressed: () => context.go('/register'),
+                  style: FilledButton.styleFrom(textStyle: const TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w800)),
+                  child: const Text('Create free account'),
                 ),
               ),
-            ),
-            RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _ambient,
-                builder: (_, __) => CustomPaint(painter: _OrbPainter(_ambient.value), size: Size.infinite),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: OutlinedButton(
+                  onPressed: () => context.go('/login'),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppColors.surface,
+                    foregroundColor: AppColors.ink,
+                    side: const BorderSide(color: AppColors.line),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  child: const Text('I have an account'),
+                ),
               ),
-            ),
-
-            // ── content ──
-            Padding(
-              padding: EdgeInsets.fromLTRB(28, pad.top + 8, 28, pad.bottom + 22),
-              child: Column(
-                children: [
-                  const Spacer(flex: 5),
-                  // hero: big depth-lit "C" with a breathing glow
-                  AnimatedBuilder(
-                    animation: Listenable.merge([_enter, _ambient]),
-                    builder: (_, __) {
-                      final t = _ambient.value * 2 * math.pi;
-                      final float = math.sin(t) * 4.5;
-                      final pulse = 0.5 + 0.5 * math.sin(t);
-                      return Opacity(
-                        opacity: _logoFade.value,
-                        child: Transform.translate(
-                          offset: Offset(0, float),
-                          child: Transform.scale(
-                            scale: _logoScale.value,
-                            child: Container(
-                              width: 148,
-                              height: 148,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF9077FF).withValues(alpha: 0.32 + 0.24 * pulse),
-                                    blurRadius: 54 + 16 * pulse,
-                                    spreadRadius: 3,
-                                  ),
-                                ],
-                              ),
-                              child: ClipCartLogo(size: 148, draw: _ringDraw.value),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 40),
-                  // wordmark
-                  AnimatedBuilder(
-                    animation: _enter,
-                    builder: (_, __) => Opacity(
-                      opacity: _wordFade.value,
-                      child: Transform.translate(
-                        offset: Offset(0, _wordSlide.value),
-                        child: const Text(
-                          'ClipCart',
-                          style: TextStyle(fontFamily: kSans, fontSize: 38, height: 1.0, fontWeight: FontWeight.w700, letterSpacing: -1.0, color: Colors.white),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // tagline
-                  FadeTransition(
-                    opacity: _tagFade,
-                    child: Column(children: [
-                      Text('CLIP · CAPTION · EXPORT',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontFamily: kMono, fontSize: 11.5, height: 1.0, fontWeight: FontWeight.w600, letterSpacing: 3.0, color: const Color(0xFFB6A6FF).withValues(alpha: 0.95))),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Licensed movie clips that arrive raw.\nEvery caption, logo and ratio stays yours.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontFamily: kSans, fontSize: 14.5, height: 1.55, fontWeight: FontWeight.w400, color: Colors.white.withValues(alpha: 0.66)),
-                      ),
-                    ]),
-                  ),
-                  const Spacer(flex: 6),
-                  // CTAs
-                  AnimatedBuilder(
-                    animation: _enter,
-                    builder: (_, __) => Opacity(
-                      opacity: _ctaFade.value,
-                      child: Transform.translate(
-                        offset: Offset(0, _ctaSlide.value),
-                        child: Column(children: [
-                          _GetStartedButton(onTap: () => context.go('/register')),
-                          const SizedBox(height: 6),
-                          TextButton(
-                            onPressed: () => context.go('/login'),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                              foregroundColor: Colors.white,
-                              overlayColor: Colors.white24,
-                            ),
-                            child: Text('I already have an account',
-                                style: TextStyle(fontFamily: kSans, fontSize: 14.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.82))),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+            ]),
+          ),
+        ]),
       ),
     );
   }
 }
 
-/// Primary CTA — a white pill with brand-violet label; reads as the one bright
-/// action on the violet field.
-class _GetStartedButton extends StatelessWidget {
-  const _GetStartedButton({required this.onTap});
-  final VoidCallback onTap;
+/// A clip dealt onto the onboarding deck: a 9:16 poster, nothing written on it.
+class _DeckCard extends StatelessWidget {
+  const _DeckCard({required this.width, required this.thumb});
+  final double width;
+  final String? thumb;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(R.button),
-      elevation: 0,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(R.button),
-        onTap: onTap,
-        overlayColor: WidgetStateProperty.all(AppColors.brandTint),
-        child: Container(
-          height: H.primaryBtn,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(R.button),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 18, offset: const Offset(0, 8))],
-          ),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('Get started',
-                style: TextStyle(fontFamily: kSans, fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: AppColors.brand)),
-            SizedBox(width: 8),
-            Icon(Icons.arrow_forward_rounded, size: 19, color: AppColors.brand),
-          ]),
-        ),
+    return Container(
+      width: width,
+      height: width * 16 / 9,
+      decoration: BoxDecoration(
+        color: AppColors.mediaPlaceholder,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 24, offset: Offset(0, 10))],
       ),
+      clipBehavior: Clip.antiAlias,
+      child: thumb == null
+          ? null
+          : CachedNetworkImage(
+              imageUrl: thumb!,
+              fit: BoxFit.cover,
+              memCacheWidth: 480,
+              placeholder: (_, __) => const ColoredBox(color: AppColors.mediaPlaceholder),
+              errorWidget: (_, __, ___) => const ColoredBox(color: AppColors.mediaPlaceholder),
+            ),
     );
   }
-}
-
-/// A few soft drifting glow orbs behind the mark — quiet ambient motion.
-class _OrbPainter extends CustomPainter {
-  _OrbPainter(this.t);
-  final double t;
-
-  static const _orbs = [
-    (Offset(0.22, 0.30), 150.0, Color(0xFF8E74FF), 0.0),
-    (Offset(0.82, 0.26), 120.0, Color(0xFF6A54D8), 0.4),
-    (Offset(0.80, 0.74), 160.0, Color(0xFF5238B0), 0.7),
-    (Offset(0.18, 0.80), 130.0, Color(0xFF9D8BFF), 0.9),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const tau = 2 * math.pi;
-    for (final o in _orbs) {
-      final (base, radius, color, phase) = o;
-      final a = (t + phase) * tau;
-      final c = Offset((base.dx + math.sin(a) * 0.04) * size.width, (base.dy + math.cos(a * 0.8) * 0.04) * size.height);
-      final alpha = 0.12 + 0.06 * (0.5 + 0.5 * math.sin(a));
-      final paint = Paint()
-        ..shader = RadialGradient(colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0.0)])
-            .createShader(Rect.fromCircle(center: c, radius: radius));
-      canvas.drawCircle(c, radius, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_OrbPainter old) => old.t != t;
 }

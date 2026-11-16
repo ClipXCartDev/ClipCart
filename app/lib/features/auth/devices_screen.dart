@@ -6,7 +6,7 @@ import '../../core/ui_kit.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/premium_empty_state.dart';
 
-const _kAccent = AppColors.accent;
+const _kAccent = AppColors.ink;
 
 /// Lists the devices bound to the account (max-2 anti-piracy control) and lets
 /// the user unbind one to free a slot. Backed by AuthService.devices() /
@@ -169,7 +169,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
           Container(
             width: 40, height: 40, alignment: Alignment.center,
             decoration: BoxDecoration(color: AppColors.brandTint, borderRadius: BorderRadius.circular(R.tile)),
-            child: const Icon(Icons.phone_android_rounded, color: AppColors.brand, size: 20),
+            child: const Icon(Icons.phone_android_rounded, color: AppColors.ink, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(

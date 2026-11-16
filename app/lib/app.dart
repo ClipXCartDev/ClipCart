@@ -25,6 +25,16 @@ import 'state/auth_controller.dart';
 
 /// Premium push-over transition: subtle fade + scale (0.96→1.0) + short slide-up,
 /// ~250ms easeOutCubic. Used for routes that push over existing content.
+/// The editor and the player are a dark stage in a light app: their Material
+/// controls (sliders, switches, dialogs, sheets) take the stage theme too.
+final ThemeData _stageTheme = buildStageTheme();
+/// The stage is black, so its status bar icons are light; the app's global
+/// style is dark icons for the light screens.
+Widget _stage(Widget child) => Theme(
+      data: _stageTheme,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(value: kStageOverlay, child: child),
+    );
+
 Page<T> _fadeScalePage<T>(GoRouterState state, Widget child) {
   return CustomTransitionPage<T>(
     key: state.pageKey,
@@ -89,13 +99,13 @@ class _ClipCartAppState extends State<ClipCartApp> {
         GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
         GoRoute(path: '/forgot', pageBuilder: (c, s) => _fadeScalePage(s, const ForgotPasswordScreen())),
         GoRoute(path: '/home', builder: (_, __) => const HomeShell()),
-        GoRoute(path: '/clip/:slug', pageBuilder: (c, s) => _fadeScalePage(s, ClipPlayerScreen(slug: s.pathParameters['slug']!))),
+        GoRoute(path: '/clip/:slug', pageBuilder: (c, s) => _fadeScalePage(s, _stage(ClipPlayerScreen(slug: s.pathParameters['slug']!)))),
         GoRoute(
           path: '/player',
           pageBuilder: (c, s) {
             final m = s.extra as Map<String, dynamic>?;
             final clips = (m?['clips'] as List?)?.cast<Clip>() ?? const <Clip>[];
-            return _fadeScalePage(s, ReelsPlayerScreen(clips: clips, startIndex: (m?['index'] as int?) ?? 0));
+            return _fadeScalePage(s, _stage(ReelsPlayerScreen(clips: clips, startIndex: (m?['index'] as int?) ?? 0)));
           },
         ),
         GoRoute(
@@ -105,20 +115,20 @@ class _ClipCartAppState extends State<ClipCartApp> {
             // author-mode payload (a creator laying out a clip's shipped layers).
             final extra = s.extra;
             if (extra is SavedProject) {
-              return _fadeScalePage(s, EditorScreen(resume: extra, title: extra.name));
+              return _fadeScalePage(s, _stage(EditorScreen(resume: extra, title: extra.name)));
             }
             if (extra is Map && extra['authorFile'] is String) {
               return _fadeScalePage(
                 s,
-                EditorScreen(
+                _stage(EditorScreen(
                   authorFile: extra['authorFile'] as String,
                   authorInitial: extra['authorInitial'] as Map<String, dynamic>?,
                   title: (extra['title'] as String?) ?? 'Design layers',
-                ),
+                )),
               );
             }
             final clip = extra is Clip ? extra : null;
-            return _fadeScalePage(s, EditorScreen(clip: clip, title: clip?.title));
+            return _fadeScalePage(s, _stage(EditorScreen(clip: clip, title: clip?.title)));
           },
         ),
         // Gate: active members see Manage; free users see the paywall (client §7).
@@ -145,7 +155,13 @@ class _ClipCartAppState extends State<ClipCartApp> {
       // Nothing is reachable on a build the server has retired - including
       // the routes, which is why this wraps the whole app rather than sitting
       // on one screen.
-      builder: (context, child) => UpdateGate(child: child ?? const SizedBox.shrink()),
+      // Dark status bar icons wherever a screen does not say otherwise. The
+      // stage routes set light ones; a region nested deeper wins, and this one
+      // takes over again when they close.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: kAppOverlay,
+        child: UpdateGate(child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

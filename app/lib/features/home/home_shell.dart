@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
 import '../../services/update_service.dart';
+import '../../widgets/fun_fx.dart';
 import '../../core/ui_kit.dart';
 import '../../services/billing_service.dart';
 import '../../state/auth_controller.dart';
@@ -55,17 +56,24 @@ class _HomeShellState extends State<HomeShell> {
     // upload button. These tabs are the catalog a customer shops in, and an
     // admin keeps them, reaching the studio from the header instead.
     if (context.watch<AuthController>().user?.role == 'editor') return const CreatorShell();
-    // §4.7 five tabs: Home · Explore · Editor · My Clips · Account.
+    // Five tabs: Home, Explore, Editor, My Clips, Account.
     const tabs = [
-      DiscoverScreen(),           // 0 Home — category rails + plan banner
-      _ExploreTab(),              // 1 Explore — search grid
-      ProjectsScreen(),           // 2 Editor — unfinished drafts (§21)
-      LibraryScreen(tabIndex: 3), // 3 My Clips — Created | Liked (§22)
-      AccountTab(),               // 4 Account (§24)
+      DiscoverScreen(),           // 0 Home: rails of clips
+      _ExploreTab(),              // 1 Explore: search grid
+      ProjectsScreen(),           // 2 Editor: unfinished drafts
+      LibraryScreen(tabIndex: 3), // 3 My Clips: created and liked
+      AccountTab(),               // 4 Account
     ];
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: SafeArea(bottom: false, child: IndexedStack(index: _index, children: tabs)),
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _index.clamp(0, tabs.length - 1),
+          // a tab out of sight stops its tickers (Home's meme ticker, the shine)
+          children: [for (var i = 0; i < tabs.length; i++) TickerMode(enabled: i == _index, child: tabs[i])],
+        ),
+      ),
       bottomNavigationBar: _TabBar(
         index: _index,
         onSelect: (i) {
@@ -87,7 +95,6 @@ class _ExploreTab extends StatelessWidget {
       );
 }
 
-// §4.7 bottom tab bar.
 const _tabItems = [
   (Icons.home_outlined, Icons.home_rounded, 'Home'),
   (Icons.grid_view_outlined, Icons.grid_view_rounded, 'Explore'),
@@ -96,43 +103,23 @@ const _tabItems = [
   (Icons.person_outline_rounded, Icons.person_rounded, 'Account'),
 ];
 
+/// The raised dock; the chosen tab is lifted into a white pill.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onSelect});
   final int index;
   final ValueChanged<int> onSelect;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(color: AppColors.bg, border: Border(top: BorderSide(color: AppColors.line))),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
-          child: Row(
-            children: [
-              for (var i = 0; i < _tabItems.length; i++)
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelect(i),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      // brandLight, not brand: the tab bar sits under a selected
-                      // filter chip and the subscribe pill, both full-strength
-                      // violet, and three of them at once reads as noise.
-                      Icon(index == i ? _tabItems[i].$2 : _tabItems[i].$1, size: 20, color: index == i ? AppColors.brandLight : AppColors.inkFaint),
-                      const SizedBox(height: 6),
-                      Text(_tabItems[i].$3,
-                          style: T.tab.copyWith(fontWeight: index == i ? FontWeight.w600 : FontWeight.w500, color: index == i ? AppColors.brandLight : AppColors.inkFaint)),
-                    ]),
-                  ),
-                ),
-            ],
+  Widget build(BuildContext context) => Dock(children: [
+        for (var i = 0; i < _tabItems.length; i++)
+          DockTab(
+            icon: _tabItems[i].$1,
+            activeIcon: _tabItems[i].$2,
+            label: _tabItems[i].$3,
+            selected: index == i,
+            onTap: () => onSelect(i),
           ),
-        ),
-      ),
-    );
-  }
+      ]);
 }
 
 class AccountTab extends StatefulWidget {
@@ -176,28 +163,28 @@ class _AccountTabState extends State<AccountTab> {
     final user = context.watch<AuthController>().user;
     final initial = (user?.name.isNotEmpty == true) ? user!.name[0].toUpperCase() : '?';
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 40),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
       children: [
         const Text('Account', style: T.screenTitle),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         // profile card
         DesignCard(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           child: Row(children: [
             Container(
-              width: 52, height: 52, alignment: Alignment.center,
+              width: 44, height: 44, alignment: Alignment.center,
               decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-              child: Text(initial, style: const TextStyle(fontFamily: kSans, fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
+              child: Text(initial, style: const TextStyle(fontFamily: kSans, fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.onBrand)),
             ),
             const SizedBox(width: 13),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(user?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kSans, fontSize: 15.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
-                const SizedBox(height: 7),
+                const SizedBox(height: 3),
                 Text(user?.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.bodySmall),
               ]),
             ),
-            if (widget.creator) const StatusPill('CREATOR', AppColors.brandTint, AppColors.brandInk),
+            if (widget.creator) const StatusPill('Creator', AppColors.brand, AppColors.onBrand),
           ]),
         ),
         // The studio is what a creator is here for, so it comes first rather
@@ -208,7 +195,7 @@ class _AccountTabState extends State<AccountTab> {
             padding: const EdgeInsets.all(14),
             onTap: () => context.push('/creator'),
             child: const Row(children: [
-              CircleAvatar(radius: 22, backgroundColor: AppColors.brandTint, child: Icon(Icons.video_call_rounded, color: AppColors.brand)),
+              CircleAvatar(radius: 22, backgroundColor: AppColors.brandTint, child: Icon(Icons.video_call_rounded, color: AppColors.ink)),
               SizedBox(width: 13),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -228,7 +215,7 @@ class _AccountTabState extends State<AccountTab> {
           builder: (context, snap) {
             final sub = snap.data;
             final active = (sub?['status']?.toString())?.toLowerCase() == 'active';
-            final planName = active ? (sub?['plan_name'] ?? sub?['plan'] ?? 'Pro · 30 days').toString() : 'No plan';
+            final planName = active ? (sub?['plan_name'] ?? sub?['plan'] ?? 'Pro').toString() : 'No plan';
             final until = (sub?['expires_at'] ?? sub?['active_until'] ?? sub?['current_period_end'])?.toString();
             // backend sends edit_credits (null = unlimited plan)
             final credits = active
@@ -240,7 +227,12 @@ class _AccountTabState extends State<AccountTab> {
         const FieldLabel('Devices'),
         ListCard(children: [
           ListRowTile(icon: Icons.phone_android_rounded, label: 'This device', value: 'Active now', onTap: () async { await context.push('/devices'); _refresh(); }),
-          ListRowTile(icon: Icons.devices_other_rounded, label: 'Manage devices', value: _deviceCount == null ? '—' : '$_deviceCount of 2', onTap: () async { await context.push('/devices'); _refresh(); }),
+          ListRowTile(icon: Icons.devices_other_rounded, label: 'Manage devices', value: _deviceCount == null
+                  ? '—'
+                  // an account the server lets past the limit would read "3 of 2"
+                  : _deviceCount! > 2
+                      ? '$_deviceCount devices'
+                      : '$_deviceCount of 2', onTap: () async { await context.push('/devices'); _refresh(); }),
         ]),
         const FieldLabel('Settings'),
         ListCard(children: [
@@ -258,8 +250,8 @@ class _AccountTabState extends State<AccountTab> {
             // to edit in two places.
             builder: (context, u, _) => Text(
               u.installedVersion.isEmpty
-                  ? 'ClipCart · Android + iOS'
-                  : 'ClipCart ${u.installedVersion} (${u.installedBuild}) · Android + iOS',
+                  ? 'ClipCart for Android and iOS'
+                  : 'ClipCart ${u.installedVersion} (${u.installedBuild})',
               style: const TextStyle(fontFamily: kMono, fontSize: 11, color: AppColors.inkGhost),
             ),
           ),
@@ -290,37 +282,33 @@ class _PlanCard extends StatelessWidget {
     }
 
     Widget stat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 11, color: Color(0xFF8E8880))),
+          Text(label, style: const TextStyle(fontFamily: kSans, fontSize: 11.5, color: AppColors.inkFaint)),
           const SizedBox(height: 8),
           Text(value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: kMono, fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.inkDark)),
+              style: const TextStyle(fontFamily: kSans, fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink)),
         ]);
 
-    return Container(
-      padding: const EdgeInsets.all(17),
+    final card = Container(
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6B54C9), Color(0xFF4A38A6)],
-        ),
-        borderRadius: BorderRadius.circular(R.large),
-        boxShadow: [BoxShadow(color: AppColors.brand.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8))],
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(active ? R.large - 2 : R.large),
+        border: active ? null : Border.all(color: AppColors.line),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              const Text('Your plan', style: TextStyle(fontFamily: kSans, fontSize: 11.5, color: AppColors.mutDark)),
-              const SizedBox(height: 9),
-              Text(planName, style: const TextStyle(fontFamily: kSans, fontSize: 21, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: AppColors.inkDark)),
+              const Text('Your plan', style: TextStyle(fontFamily: kSans, fontSize: 12, color: AppColors.inkMuted)),
+              const SizedBox(height: 4),
+              Text(planName, style: const TextStyle(fontFamily: kSans, fontSize: 21, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: AppColors.ink)),
             ]),
           ),
-          active ? StatusPill.ok('Active') : StatusPill.err('Inactive'),
+          active ? const ProBadge(size: ProSize.medium, label: 'ACTIVE') : StatusPill.err('Inactive'),
         ]),
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
         // The stats share whatever the button leaves. Laid out loose, a longer
         // date (the year) simply ran underneath the button.
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -336,9 +324,24 @@ class _PlanCard extends StatelessWidget {
         ]),
         if (_paceHint(active, credits, until) != null) ...[
           const SizedBox(height: 10),
-          Text(_paceHint(active, credits, until)!, style: const TextStyle(fontFamily: kSans, fontSize: 11.5, color: AppColors.mutDark)),
+          Text(_paceHint(active, credits, until)!, style: const TextStyle(fontFamily: kSans, fontSize: 12, color: AppColors.inkMuted)),
         ],
       ]),
+    );
+    if (!active) return card;
+    // a member's card is edged in the same platinum as their badge
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(R.large),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFEEF2F8), Color(0xFF9AA6BE), Color(0xFFDDE3ED)],
+        ),
+        boxShadow: const [BoxShadow(color: Color(0x3398A6C0), blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: card,
     );
   }
 
@@ -353,7 +356,7 @@ class _PlanCard extends StatelessWidget {
     if (n == null || end == null) return null;
     final daysLeft = end.difference(DateTime.now()).inHours / 24;
     if (daysLeft <= 0) return n > 0 ? 'Plan ends today' : 'No credits left — plan ends today';
-    if (n <= 0) return 'No credits left · renews ${daysLeft.round()}d from now';
+    if (n <= 0) return 'No credits left. Renews in ${daysLeft.round()} days';
     final perDay = n / daysLeft;
     return perDay >= 1
         ? '≈${perDay.round()}/day left to stay on pace'
