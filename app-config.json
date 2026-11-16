@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.1.4",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.1.4.apk",
-  "update_notes": "Clips keep their sound, and you can add your own logo and a title.",
-  "min_version": "3.1.4",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.1.4-arm32.apk"
+  "latest_version": "3.2.0",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.0.apk",
+  "update_notes": "A new dark look, a bigger player, and a smoother editor.",
+  "min_version": "3.2.0",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.0-arm32.apk"
 }
