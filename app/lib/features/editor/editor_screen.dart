@@ -1245,7 +1245,11 @@ class _EditorScreenState extends State<EditorScreen> {
                     physics: const BouncingScrollPhysics(),
                     children: [
                       for (final t in <(IconData, String, VoidCallback, bool)>[
+                        (Icons.format_size_rounded, 'Title', () { Navigator.pop(context); _addTitle(); }, false),
                         (Icons.title_rounded, 'Text', () { Navigator.pop(context); _addSubtitle(); }, false),
+                        // a creator's mark comes from the upload form, not from here
+                        if (!widget.isAuthoring)
+                          (Icons.image_outlined, 'Logo', () { Navigator.pop(context); _addLogo(); }, false),
                         (Icons.emoji_emotions_outlined, 'Emoji', () { Navigator.pop(context); _openEmojiPicker(); }, false),
                         (Icons.auto_awesome_motion, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
                         (Icons.alternate_email_rounded, 'Handle', () { Navigator.pop(context); _addUsername(); }, false),
@@ -2448,15 +2452,38 @@ class _EditorScreenState extends State<EditorScreen> {
     HapticFeedback.selectionClick();
   }
 
-  Future<void> _pickLogo() async {
+  /// The customer's own logo, as an image. Folding it into the text handle
+  /// took away the one thing a page with a real logo wanted. A clip that came
+  /// with a creator's mark keeps that mark - it is on every copy - so the logo
+  /// goes on as an image layer of its own rather than in the mark's place.
+  Future<void> _addLogo() async {
     final res = await FilePicker.platform.pickFiles(type: FileType.image);
-    if (res != null && res.files.single.path != null) {
-      _snapshot();
-      setState(() {
-        _project!.logoPath = res.files.single.path;
-        _selected = 'logo';
-      });
+    final path = res?.files.single.path;
+    if (path == null || !mounted) return;
+    if (_project!.logoPath != null) {
+      _addSticker(path);
+      return;
     }
+    _snapshot();
+    setState(() {
+      _project!.logoPath = path;
+      _selected = 'logo';
+    });
+  }
+
+  /// A headline across the top for the whole clip - what a page puts over a
+  /// clip before the captions start.
+  void _addTitle() {
+    _snapshot();
+    final dz = _duration;
+    final seg = SubtitleSegment(
+        text: '', start: 0, end: dz <= 0 ? 3 : dz, fontSize: 52, dx: 0.5, dy: 0.12, bold: true, z: _topZ());
+    setState(() {
+      _project!.subtitles.add(seg);
+      _project!.subtitles.sort((a, b) => a.start.compareTo(b.start));
+      _selected = seg;
+    });
+    _startTyping(seg);
   }
 
 
@@ -4233,7 +4260,9 @@ class _EditorScreenState extends State<EditorScreen> {
           ? SizedBox(
               height: 60,
               child: Row(children: [
-                _barTile(Icons.title_rounded, 'Subtitles', _addSubtitle),
+                // "Text", as the client's toolbar has it: "Subtitles" read as
+                // captions only, and people looking to add a title missed it.
+                _barTile(Icons.title_rounded, 'Text', _addSubtitle),
                 _barTile(Icons.content_cut_rounded, 'Trim', () => setState(() => _trimMode = !_trimMode), on: _trimMode),
                 _barTile(Icons.call_split_rounded, 'Split', _splitAtPlayhead),
                 _barTile(Icons.crop_rounded, _project!.aspect.isOriginal ? 'Aspect' : _project!.aspect.label, _pickAspect, on: !_project!.aspect.isOriginal),
