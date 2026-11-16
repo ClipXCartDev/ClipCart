@@ -37,8 +37,9 @@ from app.services.storage import storage
 
 log = logging.getLogger("derive")
 
-# A preview is for browsing, not for editing: short edge 720, no audio, and
-# faststart so it begins playing before it has finished downloading.
+# A preview is what the app plays and what its editor works on: short edge
+# 720, the clip's own sound, and faststart so it begins playing before it has
+# finished downloading.
 PREVIEW_SHORT_EDGE = 720
 PREVIEW_CRF = "28"
 
@@ -99,13 +100,18 @@ def _aspect_label(w: int, h: int) -> str | None:
 
 
 def make_preview(src: str, dst: str) -> None:
-    """720-short-edge, muted, faststart. Muted on purpose: browsing is silent,
-    and dropping the audio track is the cheapest size win there is."""
+    """720-short-edge with the clip's sound, faststart.
+
+    It used to be muted, to save a little size, on the idea that browsing is
+    silent. But the player and the editor both play the preview, so every new
+    upload came across as having lost its audio - to the creator who uploaded
+    it as much as to the customer. A clip with no audio track simply gets none.
+    """
     r = _run([
         "ffmpeg", "-y", "-i", src,
         "-vf", f"scale='if(gt(iw,ih),-2,{PREVIEW_SHORT_EDGE})':"
                f"'if(gt(iw,ih),{PREVIEW_SHORT_EDGE},-2)':flags=bicubic",
-        "-an",
+        "-c:a", "aac", "-b:a", "128k", "-ac", "2",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", PREVIEW_CRF,
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", dst,
     ])

@@ -76,6 +76,27 @@ def approve(clip_id: uuid.UUID, _: User = Depends(admin_only), db: Session = Dep
     return clip_to_out(clip)
 
 
+@router.post("/clips/{clip_id}/rederive", response_model=ClipOut)
+def rederive(clip_id: uuid.UUID, _: User = Depends(admin_only), db: Session = Depends(get_db)) -> ClipOut:
+    """Make a clip's preview and poster again from its original.
+
+    For when the way previews are made changes - the muted ones made before
+    previews kept their sound - or one came out wrong. The clip stays as it is
+    otherwise; it is off the catalogue for the few seconds the worker takes,
+    because the catalogue never lists a clip whose media is not ready.
+    """
+    clip = _get_clip(db, clip_id)
+    if not clip.base_clip_path:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="This clip has no original to make a preview from.")
+    clip.media_status = "pending"
+    clip.media_error = None
+    clip.media_attempts = 0
+    clip.media_claimed_at = None
+    db.commit()
+    db.refresh(clip)
+    return clip_to_out(clip)
+
+
 @router.post("/clips/{clip_id}/reject", response_model=ClipOut)
 def reject(clip_id: uuid.UUID, body: ReviewIn, _: User = Depends(admin_only), db: Session = Depends(get_db)) -> ClipOut:
     clip = _get_clip(db, clip_id)

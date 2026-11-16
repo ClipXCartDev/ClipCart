@@ -172,3 +172,37 @@ def test_auto_approve_leaves_a_rejected_clip_alone(client, db, monkeypatch):
     db.commit()
     assert auto_publish(clip) is False
     assert clip.status == ClipStatus.rejected
+
+
+# ---- previews keep their sound ---------------------------------------------
+
+def test_previews_keep_the_clips_audio(monkeypatch, tmp_path):
+    """The player and the editor both play the preview. A muted one made every
+    new upload look like it had lost its sound."""
+    seen = {}
+
+    def fake_run(args, timeout=900):
+        seen["args"] = args
+        open(args[-1], "wb").write(b"x")
+        class R: returncode = 0; stderr = b""
+        return R()
+
+    monkeypatch.setattr(derive, "_run", fake_run)
+    derive.make_preview("in.mp4", str(tmp_path / "out.mp4"))
+    assert "-an" not in seen["args"]
+    assert seen["args"][seen["args"].index("-c:a") + 1] == "aac"
+
+
+def test_admin_can_have_a_preview_made_again(client, db):
+    editor = _make_user(client, db, "e-rd@x.com", Role.editor)
+    admin = _make_user(client, db, "a-rd@x.com", Role.admin)
+    clip = _uploaded_clip(client, db, editor, media_status="ready")
+    clip.media_attempts = 2
+    db.commit()
+
+    r = client.post(f"{API}/admin/clips/{clip.id}/rederive", headers=_auth(admin))
+    assert r.status_code == 200, r.text
+    db.refresh(clip)
+    assert clip.media_status == "pending" and clip.media_attempts == 0
+    # creators cannot
+    assert client.post(f"{API}/admin/clips/{clip.id}/rederive", headers=_auth(editor)).status_code == 403
