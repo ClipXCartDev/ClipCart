@@ -1,7 +1,7 @@
 name: clipcart
 description: ClipCart — funny movie clip marketplace (mobile app).
 publish_to: 'none'
-version: 3.2.0+26111614
+version: 3.2.1+26111709
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
