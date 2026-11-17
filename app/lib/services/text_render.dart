@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/editor_state.dart';
+import '../widgets/layer_view.dart' show TextBoxMetrics;
 
 /// Renders a styled subtitle to a transparent PNG at video-pixel size, so the
 /// export can overlay it rotated/scaled like any image (drawtext can't rotate).
@@ -17,7 +18,18 @@ class TextRenderService {
         TextAlignH.center => TextAlign.center,
       };
 
-  static Future<String> renderToPng(SubtitleSegment s, int index) async {
+  /// Renders [s] and says where its box is inside the PNG.
+  ///
+  /// [frameWidth] is the width of the frame the text goes on, in the same
+  /// pixels as the text: the words wrap at [kTextMaxWidthFrac] of it, as they
+  /// do in the editor. Without it a long title stayed on one line here while
+  /// the editor showed two, and ran off both sides of the export.
+  ///
+  /// The returned box is the text and its padding - what the viewer sees as
+  /// the layer - without the margin left for the outline and shadow. The
+  /// export keeps that box on the frame.
+  static Future<({String path, double boxW, double boxH})> renderToPng(SubtitleSegment s, int index,
+      {double? frameWidth}) async {
     final size = s.effectiveSize.clamp(8.0, 400.0);
     final text = s.text.isEmpty ? 'Text' : s.text;
     // Parametric drop shadow (client §5). Offset by distance/angle, softened by
@@ -52,14 +64,18 @@ class TextRenderService {
       // text so a shadow+stroke combo renders both.
       shadows: shadows,
     );
+    final padX = TextBoxMetrics.padX(s, size);
+    final padY = TextBoxMetrics.padY(s, size);
+    final wrapAt = frameWidth == null || frameWidth <= 0
+        ? size * 24
+        : math.max(size, frameWidth * kTextMaxWidthFrac - padX * 2);
+    // the coloured words travel in the span; the outline and the soft shadow
+    // below are drawn in one colour, so they take the plain text
     final fill = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: s.richSpan(style),
       textAlign: _ta(s.align),
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: size * 24);
-
-    final padX = s.bgEnabled ? size * 0.36 : size * 0.14;
-    final padY = s.bgEnabled ? size * 0.18 : size * 0.10;
+    )..layout(maxWidth: wrapAt);
     final margin = s.strokeWidth * 1.5 + 8 + shadowExtent;
     final w = (fill.width + padX * 2 + margin * 2).ceil();
     final h = (fill.height + padY * 2 + margin * 2).ceil();
@@ -69,7 +85,7 @@ class TextRenderService {
     if (s.bgEnabled) {
       final r = RRect.fromRectAndRadius(
         Rect.fromLTWH(margin, margin, w - margin * 2, h - margin * 2),
-        Radius.circular(size * 0.18),
+        Radius.circular(TextBoxMetrics.radius(size)),
       );
       canvas.drawRRect(r, Paint()..color = Color(s.bgColor));
     }
@@ -91,7 +107,7 @@ class TextRenderService {
         ),
         textAlign: _ta(s.align),
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: size * 24);
+      )..layout(maxWidth: wrapAt);
       strokePainter.paint(canvas, off);
     } else {
       // Subtle auto legibility shadow ONLY when the user hasn't set an explicit
@@ -102,7 +118,7 @@ class TextRenderService {
           text: TextSpan(text: text, style: style.copyWith(color: Colors.black54)),
           textAlign: _ta(s.align),
           textDirection: TextDirection.ltr,
-        )..layout(maxWidth: size * 24);
+        )..layout(maxWidth: wrapAt);
         shadow.paint(canvas, off + Offset(size * 0.03, size * 0.03));
       }
     }
@@ -126,7 +142,7 @@ class TextRenderService {
     final dir = await getTemporaryDirectory();
     final path = '${dir.path}/txt_$index.png';
     await File(path).writeAsBytes(bytes!.buffer.asUint8List());
-    return path;
+    return (path: path, boxW: w - margin * 2, boxH: h - margin * 2);
   }
 
   /// Renders an emoji glyph to a high-res transparent PNG for use as a sticker.

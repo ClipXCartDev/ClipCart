@@ -7,15 +7,15 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme.dart';
+import '../../models/editor_state.dart';
 import '../../services/creator_service.dart';
 import '../../widgets/primary_button.dart';
 import '../editor/editor_screen.dart';
 
-// What a customer can change about this clip. 'logo' and 'username' were two
-// labels for the page's one name, matching two editor tools that are now one,
-// so they are one here too. Clips uploaded under the old labels keep them;
-// they are free text that only an admin reads.
-const _allLayers = ['subtitle', 'handle', 'cta', 'ending', 'aspect'];
+// What a customer can change about this clip. The page's name is the 'handle'
+// layer, which the app now calls the logo. Clips uploaded under older labels
+// keep them; they are free text that only an admin reads.
+const _allLayers = ['title', 'subtitle', 'handle', 'cta', 'ending', 'aspect'];
 
 class UploadClipScreen extends StatefulWidget {
   const UploadClipScreen({super.key});
@@ -31,7 +31,16 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   final _category = TextEditingController();
   final _tags = TextEditingController();
   String _access = 'free';
-  final Set<String> _layers = {'subtitle', 'logo'};
+  final Set<String> _layers = {'title', 'subtitle', 'handle'};
+  /// The headline across the top of the video, and the page's name as its
+  /// logo. Typed here, they become layers the creator can then place and
+  /// style in Lay it out - the client's "title / caption" and "logo with text".
+  final _headline = TextEditingController();
+  final _logoText = TextEditingController();
+  /// Whether the clip's name below was typed by hand. Until it is, it follows
+  /// the headline, which is usually what the clip is called.
+  bool _nameTyped = false;
+  double _baseShort = 0; // short edge of the picked file, the frame text sizes are in
   bool _busy = false;
   bool _uploading = false;
   String? _baseKey;
@@ -56,11 +65,12 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     setState(() => _uploading = true);
     try {
       final key = await context.read<CreatorService>().uploadBaseClip(res.files.single.path!, res.files.single.name);
-      final dur = await _durationOf(res.files.single.path!);
+      final (dur, short) = await _probe(res.files.single.path!);
       setState(() {
         _baseKey = key;
         _baseLocalPath = res.files.single.path;
         _baseDuration = dur;
+        _baseShort = short;
       });
       // Subtitles may have been chosen first, with nothing to measure them
       // against. A caption that starts past the end renders nowhere, which
@@ -79,13 +89,24 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   /// The creator's own number is not evidence — the field is free text and the
   /// server corrects it from the file later anyway. Captions have to be cut to
   /// the real length or they land outside the footage.
-  Future<double> _durationOf(String path) async {
+  ///
+  /// The frame's short edge comes too: text sizes are in the video's pixels,
+  /// so the layers written here have to say which frame they mean.
+  Future<(double, double)> _probe(String path) async {
     try {
-      final info = await FFprobeKit.getMediaInformation(path);
-      final d = info.getMediaInformation()?.getDuration();
-      return d == null ? 0 : (double.tryParse(d) ?? 0);
+      final info = (await FFprobeKit.getMediaInformation(path)).getMediaInformation();
+      final d = info?.getDuration();
+      var short = 0.0;
+      for (final st in info?.getStreams() ?? const []) {
+        if (st.getType() == 'video') {
+          final w = st.getWidth(), h = st.getHeight();
+          if (w != null && h != null && w > 0 && h > 0) short = ((w < h ? w : h) as num).toDouble();
+          break;
+        }
+      }
+      return (d == null ? 0.0 : (double.tryParse(d) ?? 0.0), short);
     } catch (_) {
-      return 0;
+      return (0.0, 0.0);
     }
   }
 
@@ -95,18 +116,24 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     final subs = (_overlays?['subs'] as List?) ?? const [];
     if (d <= 0 || subs.isEmpty) return;
     final kept = <dynamic>[];
+    var cut = false;
     for (final raw in subs) {
       if (raw is! Map) continue;
       final s = (raw['s'] as num?)?.toDouble() ?? 0;
       final e = (raw['e'] as num?)?.toDouble() ?? 0;
       if (s >= d) continue;
+      if (e > d) cut = true;
       kept.add({...raw, 'e': e > d ? d : e});
     }
     final dropped = subs.length - kept.length;
-    if (dropped <= 0 && kept.length == subs.length) return;
+    // a title or logo typed before the video ran "to the end", whatever that was
+    if (dropped <= 0 && !cut) return;
     setState(() {
       _overlays = {...?_overlays, 'subs': kept};
-      _srtCount = kept.length;
+      // the subtitle count is captions only, not the title or logo
+      if (_srtCount > 0) {
+        _srtCount = kept.where((r) => r is Map && r['k'] != 'title' && r['k'] != 'handle').length;
+      }
     });
     if (dropped > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -163,7 +190,7 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     }
   }
 
-  /// The creator's own mark, drawn on every customer's copy of this clip.
+  /// The creator's image logo, drawn on every customer's copy of this clip.
   Future<void> _pickMark() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -171,17 +198,23 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     );
     final file = res?.files.single;
     if (file?.path == null) return;
+    await _uploadMark(file!.path!, file.name);
+  }
+
+  /// Send an image logo up and keep its key. Also used for one added inside
+  /// Lay it out: that one lived only on this phone, so no customer ever saw it.
+  Future<void> _uploadMark(String path, String name) async {
     setState(() => _markUploading = true);
     try {
-      final key = await context.read<CreatorService>().uploadMark(file!.path!, file.name);
+      final key = await context.read<CreatorService>().uploadMark(path, name);
       setState(() {
         _markKey = key;
-        _markName = file.name;
-        _markLocalPath = file.path;
+        _markName = name;
+        _markLocalPath = path;
       });
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Mark added')));
+            .showSnackBar(const SnackBar(content: Text('Logo added')));
       }
     } catch (_) {
       if (mounted) {
@@ -193,12 +226,63 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     }
   }
 
+  /// The first layer of [kind] in the layer set, if there is one.
+  Map<String, dynamic>? _layerOf(String kind) {
+    for (final raw in (_overlays?['subs'] as List?) ?? const []) {
+      if (raw is Map && raw['k'] == kind) return Map<String, dynamic>.from(raw);
+    }
+    return null;
+  }
+
+  /// Put the typed headline and logo into the layer set.
+  ///
+  /// A layer that is already there keeps its place and look and takes the
+  /// new words; a field left empty takes its layer out. Called before Lay it
+  /// out opens and before the clip is sent, so what was typed is what ships.
+  void _syncTextLayers() {
+    final subs = [...((_overlays?['subs'] as List?) ?? const [])];
+    final end = _baseDuration > 0 ? _baseDuration : 600.0;
+    var z = 0.0;
+    for (final raw in subs) {
+      if (raw is Map && raw['z'] is num && (raw['z'] as num) >= z) z = (raw['z'] as num).toDouble() + 1;
+    }
+    void put(String kind, String text, SubtitleSegment Function() fresh) {
+      final i = subs.indexWhere((raw) => raw is Map && raw['k'] == kind);
+      if (text.isEmpty) {
+        if (i >= 0) subs.removeAt(i);
+        return;
+      }
+      if (i >= 0) {
+        final layer = Map<String, dynamic>.from(subs[i] as Map);
+        if (layer['t'] != text) {
+          // coloured words belong to the words they were on
+          layer.remove('rs');
+          layer['t'] = text;
+        }
+        subs[i] = layer;
+      } else {
+        subs.add(fresh().toJson());
+      }
+    }
+
+    // the same looks the editor's Title and Logo give a new layer
+    put('title', _headline.text.trim(), () => SubtitleSegment(
+        text: _headline.text.trim(), start: 0, end: end, fontSize: 52, dx: 0.5, dy: 0.12,
+        bold: true, z: z++, kind: 'title'));
+    put('handle', _logoText.text.trim(), () => SubtitleSegment(
+        text: _logoText.text.trim(), start: 0, end: end, fontSize: 30, dx: 0.82, dy: 0.20,
+        bold: true, shadow: true, shadowOpacity: 0.8, z: z++, kind: 'handle'));
+    if (subs.isEmpty && _overlays == null) return;
+    _overlays = {...?_overlays, 'subs': subs};
+  }
+
   /// Opens the editor in AUTHOR mode on the file just picked. What comes back
   /// is the clip's shipped layer set — captions positioned and styled on the
   /// real footage, which every customer then edits rather than starting blank.
   Future<void> _designLayers() async {
     final path = _baseLocalPath;
     if (path == null) return;
+    _syncTextLayers();
     // The mark goes in with the layers. Without it the author was told to
     // place a mark the editor had never been given.
     final initial = _overlays == null && _markLocalPath == null
@@ -210,17 +294,26 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       'title': _title.text.trim().isEmpty ? 'Design layers' : _title.text.trim(),
     });
     if (result is Map<String, dynamic> && mounted) {
-      final markKept = result.remove(EditorScreen.authorMarkPathKey) != null;
+      final markPath = result.remove(EditorScreen.authorMarkPathKey) as String?;
       setState(() {
         _overlays = result;
         // A mark deleted while laying out must not go out on every
         // customer's copy anyway.
-        if (!markKept) {
+        if (markPath == null) {
           _markKey = null;
           _markName = null;
           _markLocalPath = null;
         }
+        // the words as they were left in Lay it out, which is free to change them
+        _headline.text = (_layerOf('title')?['t'] as String?) ?? '';
+        _logoText.text = (_layerOf('handle')?['t'] as String?) ?? '';
       });
+      // An image logo picked inside Lay it out exists only on this phone
+      // until it is sent up.
+      if (markPath != null && markPath != _markLocalPath) {
+        await _uploadMark(markPath, _fileName(markPath));
+      }
+      if (!mounted) return;
       final n = (result['subs'] as List?)?.length ?? 0;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n layer${n == 1 ? '' : 's'} attached to this clip')));
     }
@@ -232,12 +325,18 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   /// URL — the server signs a fresh one for each customer who opens the clip.
   Map<String, dynamic>? get _overlaysPayload {
     if (_overlays == null && _markKey == null) return null;
-    return {...?_overlays, if (_markKey != null) 'logoKey': _markKey};
+    return {
+      // Text sizes mean pixels of the frame they were set on. Lay it out
+      // records its own; layers made only here were set against this file.
+      if (_baseShort > 0) 'authoredShort': _baseShort,
+      ...?_overlays,
+      if (_markKey != null) 'logoKey': _markKey,
+    };
   }
 
   @override
   void dispose() {
-    for (final c in [_title, _movie, _genre, _language, _category, _tags]) {
+    for (final c in [_title, _movie, _genre, _language, _category, _tags, _headline, _logoText]) {
       c.dispose();
     }
     super.dispose();
@@ -249,9 +348,10 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       return;
     }
     if (_title.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add a title')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add a clip name')));
       return;
     }
+    _syncTextLayers();
     setState(() => _busy = true);
     try {
       await context.read<CreatorService>().createClip({
@@ -304,14 +404,16 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
 
   /// Uploads and layout that Back would throw away. The base clip alone can
   /// take minutes on a phone connection.
-  bool get _hasWork => _baseKey != null || _markKey != null || _overlays != null;
+  bool get _hasWork =>
+      _baseKey != null || _markKey != null || _overlays != null ||
+      _headline.text.trim().isNotEmpty || _logoText.text.trim().isNotEmpty;
 
   Future<void> _confirmLeave() async {
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Discard this upload?', style: TextStyle(fontWeight: FontWeight.w700)),
-        content: const Text('The clip, subtitles, mark and layers added here will be lost.'),
+        content: const Text('The clip, subtitles, title, logo and layers added here will be lost.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
           TextButton(
@@ -410,8 +512,9 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       );
 
   static const _layerNames = {
+    'title': 'Title',
     'subtitle': 'Subtitles',
-    'handle': 'Handle',
+    'handle': 'Logo',
     'cta': 'Call to action',
     'ending': 'Ending',
     'aspect': 'Aspect ratio',
@@ -473,30 +576,88 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
             const SizedBox(height: 10),
             _step(
               n: 3,
-              done: _markKey != null,
-              title: 'Your mark',
+              done: _headline.text.trim().isNotEmpty,
+              title: 'Title',
               optional: true,
-              action: _markKey == null ? 'Choose' : 'Replace',
-              busy: _markUploading,
-              onTap: _markUploading ? null : _pickMark,
-              body: _markKey == null
-                  ? const Text('A PNG that goes on every copy customers make.', style: _note)
-                  : Row(children: [
-                      if (_markLocalPath != null)
-                        Container(
-                          width: 36,
-                          height: 36,
-                          margin: const EdgeInsets.only(right: 10),
-                          decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(8)),
-                          clipBehavior: Clip.antiAlias,
-                          child: Image.file(File(_markLocalPath!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                        ),
-                      Expanded(child: Text('${_markName ?? 'Your mark'}, on every copy', maxLines: 2, overflow: TextOverflow.ellipsis, style: _note)),
-                    ]),
+              body: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: TextField(
+                  controller: _headline,
+                  textCapitalization: TextCapitalization.sentences,
+                  maxLines: 2,
+                  minLines: 1,
+                  onChanged: (v) => setState(() {
+                    if (!_nameTyped) _title.text = v.trim();
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Across the top of the video',
+                    hintText: 'Some people are worth melting for',
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             _step(
               n: 4,
+              done: _logoText.text.trim().isNotEmpty || _markKey != null,
+              title: 'Logo',
+              optional: true,
+              body: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  TextField(
+                    controller: _logoText,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Logo text',
+                      hintText: '@yourpage',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // an image logo as well, or instead
+                  Row(children: [
+                    if (_markKey != null && _markLocalPath != null)
+                      Container(
+                        width: 36,
+                        height: 36,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(8)),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.file(File(_markLocalPath!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                      ),
+                    Expanded(
+                      child: Text(
+                        _markKey == null ? 'Or an image logo, a PNG' : (_markName ?? 'Image logo'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _note,
+                      ),
+                    ),
+                    if (_markUploading)
+                      const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.ink))
+                    else ...[
+                      if (_markKey != null)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _markKey = null;
+                            _markName = null;
+                            _markLocalPath = null;
+                          }),
+                          child: const Text('Remove', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w700, color: AppColors.inkMuted)),
+                        ),
+                      TextButton(
+                        onPressed: _pickMark,
+                        child: Text(_markKey == null ? 'Choose' : 'Replace',
+                            style: const TextStyle(fontFamily: kSans, fontWeight: FontWeight.w700, color: AppColors.ink, decoration: TextDecoration.underline)),
+                      ),
+                    ],
+                  ]),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _step(
+              n: 5,
               done: _overlayCount > 0,
               title: 'Lay it out',
               enabled: _baseLocalPath != null,
@@ -507,13 +668,13 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
                     ? 'Add the video first.'
                     : _overlayCount > 0
                         ? '$_overlayCount layer${_overlayCount == 1 ? '' : 's'} placed. Customers open the clip with them and restyle them.'
-                        : 'Place the captions, your mark, a handle and a call to action on the footage.',
+                        : 'Place and style the title, logo and captions on the footage.',
                 style: _note,
               ),
             ),
             const SizedBox(height: 10),
             _step(
-              n: 5,
+              n: 6,
               done: _title.text.trim().isNotEmpty,
               title: 'Details',
               body: Padding(
@@ -522,8 +683,9 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
                   TextField(
                     controller: _title,
                     textCapitalization: TextCapitalization.sentences,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'Title'),
+                    onChanged: (_) => setState(() => _nameTyped = true),
+                    // the name in the app's lists, not the words on the video
+                    decoration: const InputDecoration(labelText: 'Clip name'),
                   ),
                   const SizedBox(height: 10),
                   TextField(controller: _movie, decoration: const InputDecoration(labelText: 'Movie or show')),

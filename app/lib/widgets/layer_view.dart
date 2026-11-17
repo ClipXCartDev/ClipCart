@@ -1,0 +1,129 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../models/editor_state.dart';
+
+/// How much room a text layer's box leaves around its words, and how round
+/// its corners are, as shares of the font size. The export rasterises the
+/// box with the same numbers, so the box on screen is the box in the file.
+class TextBoxMetrics {
+  static double padX(SubtitleSegment s, double size) => s.bgEnabled ? size * 0.36 : size * 0.14;
+  static double padY(SubtitleSegment s, double size) => s.bgEnabled ? size * 0.18 : size * 0.10;
+  static double radius(double size) => size * 0.18;
+}
+
+/// A text layer as it looks on the clip: its words, colours, outline,
+/// shadow and box. The editor draws this with handles round it; the player
+/// draws it as it is.
+class LayerTextBox extends StatelessWidget {
+  const LayerTextBox({
+    super.key,
+    required this.seg,
+    required this.scale,
+    required this.frameWidth,
+    this.outline,
+  });
+
+  final SubtitleSegment seg;
+
+  /// Screen pixels per video pixel. Text sizes are in video pixels.
+  final double scale;
+
+  /// Width of the frame the layer sits in, on screen. Words wrap at
+  /// [kTextMaxWidthFrac] of it, as they do in the export.
+  final double frameWidth;
+
+  /// The selection ring in the editor. Drawn over the box, never around it,
+  /// so selecting a layer does not move it.
+  final Color? outline;
+
+  Shadow _paramShadow(SubtitleSegment s) {
+    final ang = s.shadowAngle * math.pi / 180.0;
+    final d = (s.shadowDistance / 100.0) * s.effectiveSize * scale;
+    return Shadow(
+      color: Color(s.shadowColor).withValues(alpha: s.shadowOpacity.clamp(0.0, 1.0)),
+      blurRadius: s.shadowBlur.clamp(0.0, 1.0) * s.effectiveSize * scale * 0.4,
+      offset: Offset(math.cos(ang) * d, math.sin(ang) * d),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = seg;
+    // Only a lower legibility floor - no upper cap, so the on-screen size
+    // tracks the export, which has none either.
+    final size = (s.effectiveSize * scale).clamp(9.0, double.infinity).toDouble();
+    final radius = BorderRadius.circular(TextBoxMetrics.radius(size));
+    final style = TextStyle(
+      fontFamily: s.fontFamily,
+      color: s.uiColor,
+      fontSize: size,
+      fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,
+      fontStyle: s.italic ? FontStyle.italic : FontStyle.normal,
+      letterSpacing: s.letterSpacing * scale,
+      height: s.lineHeight,
+      // the same shadow the export burns, so the preview is the export even
+      // alongside an outline
+      shadows: s.strokeWidth > 0
+          ? [
+              if (s.shadow) _paramShadow(s),
+              for (final o in const [Offset(-1, -1), Offset(1, -1), Offset(1, 1), Offset(-1, 1)])
+                Shadow(color: Color(s.strokeColor), offset: o * (s.strokeWidth * scale).clamp(0.5, 4)),
+            ]
+          : (s.shadow ? [_paramShadow(s)] : const [Shadow(color: Colors.black54, blurRadius: 3)]),
+    );
+    return Container(
+      constraints: BoxConstraints(maxWidth: frameWidth * kTextMaxWidthFrac),
+      padding: EdgeInsets.symmetric(
+        horizontal: TextBoxMetrics.padX(s, size),
+        vertical: TextBoxMetrics.padY(s, size),
+      ),
+      decoration: s.bgEnabled ? BoxDecoration(color: Color(s.bgColor), borderRadius: radius) : null,
+      foregroundDecoration:
+          outline == null ? null : BoxDecoration(border: Border.all(color: outline!, width: 1.5), borderRadius: radius),
+      child: Text.rich(
+        s.richSpan(style),
+        textAlign: switch (s.align) {
+          TextAlignH.left => TextAlign.left,
+          TextAlignH.right => TextAlign.right,
+          TextAlignH.center => TextAlign.center,
+        },
+        // the phone's text-size setting must not make the preview disagree
+        // with the file
+        textScaler: TextScaler.noScaling,
+      ),
+    );
+  }
+}
+
+/// Puts its child's centre at ([dx], [dy]) of the space it is given, moved in
+/// only as far as it takes to keep the whole child on the frame. The export
+/// places text by the same rule ([keepInside]).
+class CenterInside extends StatelessWidget {
+  const CenterInside({super.key, required this.dx, required this.dy, required this.child});
+  final double dx, dy;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomSingleChildLayout(delegate: _CenterInsideDelegate(dx, dy), child: child);
+}
+
+class _CenterInsideDelegate extends SingleChildLayoutDelegate {
+  _CenterInsideDelegate(this.dx, this.dy);
+  final double dx, dy;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final cx = keepInside(dx * size.width, child.width, size.width);
+    final cy = keepInside(dy * size.height, child.height, size.height);
+    return Offset(cx - child.width / 2, cy - child.height / 2);
+  }
+
+  @override
+  bool shouldRelayout(_CenterInsideDelegate old) => old.dx != dx || old.dy != dy;
+}

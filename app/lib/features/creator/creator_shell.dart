@@ -375,7 +375,7 @@ class _UploadCta extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text('Upload a clip', style: TextStyle(fontFamily: kSans, fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.onBrand)),
                 SizedBox(height: 2),
-                Text('Video, subtitles and your mark', style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onBrand)),
+                Text('Video, title, logo and subtitles', style: TextStyle(fontFamily: kSans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onBrand)),
               ]),
             ),
             const Icon(Icons.chevron_right_rounded, color: AppColors.onBrand),

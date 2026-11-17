@@ -1,0 +1,158 @@
+// Colouring one word of a title recoloured the whole title. Words now carry
+// their own colour as runs over the text, and those runs have to stay on the
+// same words while the text around them is typed, deleted and replaced.
+
+import 'package:clipcart/models/editor_state.dart';
+import 'package:clipcart/widgets/designed_clip.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const orange = 0xFFFF7A00;
+const white = 0xFFFFFFFF;
+
+SubtitleSegment _seg(String text) => SubtitleSegment(text: text, start: 0, end: 3);
+
+void main() {
+  group('colouring a selection', () {
+    test('colours only the selected word', () {
+      final s = _seg('Bello hsjak fnsjs')..colorRange(6, 11, orange);
+      expect(s.runs, [const ColorRun(6, 11, orange)]);
+      expect(s.colorAt(0), white);
+      expect(s.colorAt(6), orange);
+      expect(s.colorAt(11), white);
+    });
+
+    test('the layer colour clears a range back', () {
+      final s = _seg('Bello hsjak fnsjs')
+        ..colorRange(6, 11, orange)
+        ..colorRange(6, 11, white);
+      expect(s.runs, isEmpty);
+    });
+
+    test('a new colour over part of a run splits it', () {
+      final s = _seg('abcdefghij')
+        ..colorRange(0, 10, orange)
+        ..colorRange(3, 5, 0xFF3B9EFF);
+      expect(s.runs, [
+        const ColorRun(0, 3, orange),
+        const ColorRun(3, 5, 0xFF3B9EFF),
+        const ColorRun(5, 10, orange),
+      ]);
+    });
+
+    test('touching runs of one colour merge', () {
+      final s = _seg('abcdefghij')
+        ..colorRange(0, 3, orange)
+        ..colorRange(3, 6, orange);
+      expect(s.runs, [const ColorRun(0, 6, orange)]);
+    });
+  });
+
+  group('typing keeps colours on their words', () {
+    SubtitleSegment coloured() => _seg('Bello hsjak fnsjs')..colorRange(6, 11, orange);
+
+    test('typing before the word moves the colour with it', () {
+      final s = coloured()..setText('Hey Bello hsjak fnsjs');
+      expect(s.text.substring(s.runs.single.start, s.runs.single.end), 'hsjak');
+    });
+
+    test('typing after the word leaves the new letters plain', () {
+      final s = coloured()..setText('Bello hsjakX fnsjs');
+      expect(s.runs, [const ColorRun(6, 11, orange)]);
+    });
+
+    test('typing inside the word grows the colour', () {
+      final s = coloured()..setText('Bello hsXjak fnsjs');
+      expect(s.text.substring(s.runs.single.start, s.runs.single.end), 'hsXjak');
+    });
+
+    test('deleting the word drops its colour', () {
+      final s = coloured()..setText('Bello  fnsjs');
+      expect(s.runs, isEmpty);
+    });
+
+    test('colours survive a save and load', () {
+      final s = coloured();
+      final back = SubtitleSegment.fromJson(s.toJson());
+      expect(back.runs, s.runs);
+      // and a duplicate is its own copy
+      final dup = s.copy()..colorRange(0, 5, orange);
+      expect(s.runs, [const ColorRun(6, 11, orange)]);
+      expect(dup.runs.length, 2);
+    });
+
+    test('a layer with no colours saves no colour key', () {
+      expect(_seg('plain').toJson().containsKey('rs'), isFalse);
+    });
+  });
+
+  group('the span the preview and export draw', () {
+    test('splits the text at the coloured word', () {
+      final s = _seg('Bello hsjak fnsjs')..colorRange(6, 11, orange);
+      final span = s.richSpan(const TextStyle(color: Colors.white));
+      final kids = span.children!.cast<TextSpan>();
+      expect(kids.map((k) => k.text), ['Bello ', 'hsjak', ' fnsjs']);
+      expect(kids[1].style!.color, const Color(orange));
+      expect(span.toPlainText(), 'Bello hsjak fnsjs');
+    });
+
+    test('a run saved past the end of the text cannot break drawing', () {
+      final s = _seg('short')..runs = [const ColorRun(2, 40, orange), const ColorRun(-3, 1, orange)];
+      expect(s.richSpan(const TextStyle()).toPlainText(), 'short');
+    });
+  });
+
+  group('keeping a layer on the frame', () {
+    test('a centred layer stays where it is', () {
+      expect(keepInside(540, 200, 1080), 540);
+    });
+
+    test('a layer pushed past the edge sits against it', () {
+      // the client's logo text, its centre at 95% of the width
+      expect(keepInside(0.95 * 1080, 270, 1080), 1080 - 135);
+      expect(keepInside(10, 270, 1080), 135);
+    });
+
+    test('a layer wider than the frame is centred', () {
+      expect(keepInside(100, 1200, 1080), 540);
+    });
+  });
+
+  group('reading a clip\'s design for the player', () {
+    test('the client\'s upload: title, logo text and captions', () {
+      final d = ClipDesign.from({
+        'authoredShort': 1080.0,
+        'aspect': 1,
+        'subs': [
+          {'t': 'why you laughing', 's': 0.0, 'e': 10.1, 'c': white, 'fs': 52.0, 'dx': 0.5, 'dy': 0.17, 'k': 'text'},
+          {'t': '@clipscart', 's': 0.0, 'e': 10.1, 'c': white, 'fs': 42.0, 'dx': 0.95, 'dy': 0.28, 'k': 'handle'},
+        ],
+      });
+      expect(d, isNotNull);
+      expect(d!.project.subtitles.length, 2);
+      expect(d.authoredShort, 1080);
+      // 9:16 on a 720x1280 preview is the whole frame
+      expect(d.frameFor(const Size(720, 1280)), const Size(720, 1280));
+    });
+
+    test('a clip with nothing to draw is shown as it is', () {
+      expect(ClipDesign.from(null), isNull);
+      expect(ClipDesign.from({'subs': []}), isNull);
+      expect(ClipDesign.from({'subs': [
+        {'t': '  ', 's': 0.0, 'e': 3.0, 'c': white, 'fs': 44.0, 'dx': 0.5, 'dy': 0.8},
+      ]}), isNull);
+    });
+
+    test('an image logo alone is enough', () {
+      expect(ClipDesign.from({'subs': [], 'logoUrl': 'https://x/y.png'}), isNotNull);
+    });
+
+    test('a square crop of a vertical clip is the square in the middle', () {
+      final d = ClipDesign.from({
+        'aspect': 2, // 1:1
+        'subs': [{'t': 'hi', 's': 0.0, 'e': 3.0, 'c': white, 'fs': 44.0, 'dx': 0.5, 'dy': 0.5}],
+      })!;
+      expect(d.frameFor(const Size(720, 1280)), const Size(720, 720));
+    });
+  });
+}

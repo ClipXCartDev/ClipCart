@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -164,6 +165,20 @@ class ExportService {
     return null;
   }
 
+  /// Width and height of the source's video stream, or null.
+  static Future<(int, int)?> _sourceSize(String path) async {
+    try {
+      final session = await FFprobeKit.getMediaInformation(path);
+      for (final st in session.getMediaInformation()?.getStreams() ?? const []) {
+        if (st.getType() == 'video') {
+          final w = st.getWidth(), h = st.getHeight();
+          if (w != null && h != null && w > 0 && h > 0) return ((w as num).toInt(), (h as num).toInt());
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Short edge of the source's video stream, or null if it can't be probed.
   static Future<int?> _shortEdge(String path) async {
     try {
@@ -213,14 +228,43 @@ class ExportService {
       return e > p.trimStart + 0.001 && start < p.outEnd - 0.001;
     }
 
+    // The width words wrap against: the frame the editor showed, in the
+    // source's pixels. The editor's canvas is the source cropped to the
+    // chosen shape, so this is that crop's width.
+    final size = await _sourceSize(src);
+    double? wrapWidth;
+    if (size != null) {
+      final (sw, sh) = size;
+      final ar = p.aspect.ratio;
+      if (ar == null) {
+        wrapWidth = sw.toDouble();
+      } else {
+        final cropW = math.min(sw.toDouble(), sh * ar);
+        wrapWidth = cropW;
+        if (p.videoFitContain) {
+          // Fit pads the source OUT to the shape instead of cropping it in,
+          // so this frame is bigger than the crop the editor measures text
+          // against. Text is in pixels: at the crop's size it came out a
+          // fraction of the size shown (a square clip set to 9:16, about
+          // half). Scaled by the same ratio it keeps its share of the frame.
+          final boxW = math.max(sw.toDouble(), sh * ar);
+          k *= boxW / cropW;
+          wrapWidth = boxW;
+        }
+      }
+    }
+
     // Render each VISIBLE, in-window subtitle to a PNG at video-pixel size.
     final texts = <SubtitleSegment>[];
     final textPaths = <String>[];
+    final textBoxes = <(double, double)>[];
     for (var i = 0; i < p.subtitles.length; i++) {
       final s = p.subtitles[i];
       if (s.hidden || !inWindow(s.start, s.end)) continue;
       texts.add(s);
-      textPaths.add(await TextRenderService.renderToPng(k == 1.0 ? s : _scaled(s, k), i));
+      final r = await TextRenderService.renderToPng(k == 1.0 ? s : _scaled(s, k), i, frameWidth: wrapWidth);
+      textPaths.add(r.path);
+      textBoxes.add((r.boxW, r.boxH));
     }
     final hasLogo = p.logoPath != null && !p.logoHidden && File(p.logoPath!).existsSync();
     final stickers = p.stickers.where((s) => !s.hidden && inWindow(s.start, s.end) && File(s.path).existsSync()).toList();
@@ -273,7 +317,7 @@ class ExportService {
     // Overlay list sorted by z (ascending → highest z composited last = on top).
     final ovs = <Map<String, dynamic>>[
       if (hasLogo) {'z': p.logoZ, 'kind': 'logo', 'ii': logoIdx},
-      for (var i = 0; i < texts.length; i++) {'z': texts[i].z, 'kind': 'text', 'ii': textIdx[i], 'seg': texts[i]},
+      for (var i = 0; i < texts.length; i++) {'z': texts[i].z, 'kind': 'text', 'ii': textIdx[i], 'seg': texts[i], 'box': textBoxes[i]},
       for (var i = 0; i < stickers.length; i++) {'z': stickers[i].z, 'kind': 'sticker', 'ii': stickerIdx[i], 'stk': stickers[i]},
     ]..sort((a, b) => (a['z'] as double).compareTo(b['z'] as double));
 
@@ -334,7 +378,12 @@ class ExportService {
         final fade = _fadeChain(_animFadeIn(s.anim, s.fadeIn), s.fadeOut, st, en, src, 'tf$k');
         if (fade != null) { fc.write(fade); src = 'tf$k'; }
         fc.write('[$src]rotate=${_f(s.rotation, 4)}:fillcolor=0x00000000:ow=hypot(iw\\,ih):oh=hypot(iw\\,ih)[t$k];');
-        final xy = _animXY(s.anim, st, en, "main_w*${_f(cropDx(s.dx))}-overlay_w/2", "main_h*${_f(cropDy(s.dy))}-overlay_h/2");
+        // Centred on (dx, dy) but kept on the frame, by the rule the editor
+        // places it with (keepInside). The box is the text's own, before the
+        // rotation pads the PNG out.
+        final (bw, bh) = o['box'] as (double, double);
+        final xy = _animXY(s.anim, st, en, "${_inside('main_w', cropDx(s.dx), bw)}-overlay_w/2",
+            "${_inside('main_h', cropDy(s.dy), bh)}-overlay_h/2");
         fc.write("[$cur][t$k]overlay=x='${xy['x']}':y='${xy['y']}':enable=between(t\\,${_f(st, 2)}\\,${_f(en, 2)})[o$k];");
       }
       cur = 'o$k';
@@ -532,6 +581,14 @@ class ExportService {
         break; // fade/pop/zoom/bounce/pulse → position neutral; fade-in carries it
     }
     return {'x': x, 'y': y};
+  }
+
+  /// [keepInside] as an FFmpeg expression: the centre of a [extent]-wide box
+  /// at [frac] of the frame, kept on the frame. The frame's size is only
+  /// known inside the filtergraph, so the clamp happens there.
+  String _inside(String frame, double frac, double extent) {
+    final e = _f(extent, 1), half = _f(extent / 2, 1);
+    return "if(gte($e\\,$frame)\\,$frame/2\\,clip($frame*${_f(frac)}\\,$half\\,$frame-$half))";
   }
 
   String _f(num v, [int d = 4]) => v.toStringAsFixed(d);

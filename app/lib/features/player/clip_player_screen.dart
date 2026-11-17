@@ -1,8 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
-
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +14,8 @@ import '../../core/ui_kit.dart';
 import '../../models/clip.dart';
 import '../../services/billing_service.dart';
 import '../../services/catalog_service.dart';
+import '../../services/font_service.dart';
+import '../../widgets/designed_clip.dart';
 import '../../widgets/fun_fx.dart';
 import '../home/home_shell.dart';
 import '../library/library_screen.dart' show LibraryPart, libraryShow;
@@ -87,6 +90,15 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
   final Map<String, Map<String, dynamic>> _edit = {};
   final Set<String> _stateLoading = {}; // clip ids whose edit-state is in flight
   bool _subLoading = true; // first subscription fetch in flight → never flash "Unlock"
+
+  /// Each clip's creator layout, read once. Null for a clip with none.
+  final Map<String, ClipDesign?> _designs = {};
+  ClipDesign? _designOf(Clip clip) => _designs.putIfAbsent(clip.id, () => ClipDesign.from(clip.overlays));
+
+  /// Height of the panel along the bottom, measured once it has laid out. A
+  /// clip with layers is fitted above it, so its captions are not under the
+  /// title and the button.
+  double _panelH = 0;
 
   // ── plan / credit state ────────────────────────────────────────────────────
   bool get _hasPlan => (_sub?['status']?.toString())?.toLowerCase() == 'active';
@@ -179,6 +191,12 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     _loadSub();
     if (widget.clips.isNotEmpty) _loadEditState(widget.clips[_current]);
+    // A creator's captions name the caption fonts the app ships with, which
+    // load on first use; drawn before then they would fall back to the
+    // system face.
+    if (widget.clips.any((c) => _designOf(c) != null)) {
+      context.read<FontService>().loadBuiltins();
+    }
     // seed the heart state from the server so an already-saved clip shows filled
     // (prevents a silent unsave when the user taps a heart that was wrongly empty).
     context.read<CatalogService>().favoriteIds().then((ids) {
@@ -371,7 +389,18 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
           ]),
         ),
         // bottom: what the clip is and the one thing to do with it
-        Positioned(left: 0, right: 0, bottom: 0, child: _overlay(clip)),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _ReportSize(
+            onSize: (sz) {
+              // the collapsed height: opening a long title must not shove the clip about
+              if (!_titleOpen && mounted && (sz.height - _panelH).abs() > 1) setState(() => _panelH = sz.height);
+            },
+            child: _overlay(clip),
+          ),
+        ),
       ]),
     );
   }
@@ -385,6 +414,9 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
       if (c == null) return;
       setState(() { c.value.isPlaying ? c.pause() : c.play(); });
     }
+
+    final design = _designOf(clip);
+    if (design != null) return _designedPage(clip, design, c, ready, toggle);
 
     return LayoutBuilder(builder: (context, box) {
       final screen = box.maxWidth / box.maxHeight;
@@ -427,6 +459,48 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
         ]),
       );
     });
+  }
+
+  /// A clip that came with layers, shown whole: a title in the top corner or
+  /// a logo on the edge is the point of the layout, so nothing is cropped
+  /// off, and the clip sits above the bottom panel so its captions stay
+  /// readable. Bare clips keep the edge-to-edge view above.
+  Widget _designedPage(Clip clip, ClipDesign design, VideoPlayerController? c, bool ready, VoidCallback toggle) {
+    final top = MediaQuery.of(context).padding.top + 4;
+    // the panel's first stretch is a fade over the footage, not content
+    final bottom = math.max(0.0, _panelH - 70);
+    return GestureDetector(
+      onTap: toggle,
+      child: Stack(fit: StackFit.expand, children: [
+        if (clip.thumb != null)
+          ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+            child: Opacity(
+              opacity: 0.7,
+              child: CachedNetworkImage(imageUrl: clip.thumb!, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fill()),
+            ),
+          )
+        else
+          _fill(),
+        Padding(
+          padding: EdgeInsets.only(top: top, bottom: bottom, left: 8, right: 8),
+          child: ready
+              ? FittedBox(
+                  fit: BoxFit.contain,
+                  child: DesignedClip(controller: c!, design: design),
+                )
+              : (clip.thumb != null
+                  ? CachedNetworkImage(
+                      imageUrl: clip.thumb!,
+                      fit: BoxFit.contain,
+                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                    )
+                  : const Center(child: CircularProgressIndicator(color: EdColors.brand))),
+        ),
+        if (ready && !c!.value.isPlaying)
+          Center(child: GlassPlayButton(playing: false, size: 66, onTap: toggle)),
+      ]),
+    );
   }
 
   // A thin bar along the bottom edge; tap or drag it to seek.
@@ -811,4 +885,32 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
   }
 
   Widget _fill() => const DecoratedBox(decoration: BoxDecoration(color: EdColors.mediaPlaceholder));
+}
+
+/// Reports its child's size after each layout that changes it.
+class _ReportSize extends SingleChildRenderObjectWidget {
+  const _ReportSize({required this.onSize, super.child});
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderReportSize(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderReportSize renderObject) => renderObject.onSize = onSize;
+}
+
+class _RenderReportSize extends RenderProxyBox {
+  _RenderReportSize(this.onSize);
+  ValueChanged<Size> onSize;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size != _last) {
+      _last = size;
+      final s = size;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
+    }
+  }
 }

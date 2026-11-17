@@ -37,6 +37,7 @@ import '../../services/project_store.dart';
 import '../../services/sticker_service.dart';
 import '../../services/text_render.dart';
 import '../../widgets/fun_fx.dart';
+import '../../widgets/layer_view.dart';
 import '../../widgets/primary_button.dart';
 
 // Editor warm-paper light chrome (v3 spec §12) — the app's warm-paper theme.
@@ -746,10 +747,11 @@ class _EditorScreenState extends State<EditorScreen> {
       if (fontFamily != null) { s.fontFamily = fontFamily; s.fontFilePath = fontFilePath; }
       return s;
     }
+    // The page's name as its logo, high in the corner where meme pages put
+    // theirs: small, no box, a shadow to keep it legible on any footage.
     final seg = SubtitleSegment(
-      text: text ?? '@yourhandle', start: 0, end: _duration <= 0 ? 3 : _duration,
-      fontSize: 34, dx: 0.5, dy: 0.93, bold: true,
-      bgEnabled: true, bgColor: 0x99000000,
+      text: text ?? '@yourpage', start: 0, end: _duration <= 0 ? 3 : _duration,
+      fontSize: 30, dx: 0.82, dy: 0.20, bold: true, shadow: true, shadowOpacity: 0.8,
       color: color ?? 0xFFFFFFFF, fontFamily: fontFamily, fontFilePath: fontFilePath, z: _topZ(),
       kind: 'handle',
     );
@@ -1071,8 +1073,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
         // Whatever the Add row can create, its layers get their own group.
         VoidCallback addFor(String id) => switch (id) {
+              'title' => _addTitle,
               'text' => _addSubtitle,
               'handle' => _addUsername,
+              'image' => _addLogo,
               'cta' => _addCta,
               'outro' => _addEndingScreen,
               'emoji' => _openEmojiPicker,
@@ -1251,12 +1255,10 @@ class _EditorScreenState extends State<EditorScreen> {
                       for (final t in <(IconData, String, VoidCallback, bool)>[
                         (Icons.format_size_rounded, 'Title', () { Navigator.pop(context); _addTitle(); }, false),
                         (Icons.title_rounded, 'Text', () { Navigator.pop(context); _addSubtitle(); }, false),
-                        // a creator's mark comes from the upload form, not from here
-                        if (!widget.isAuthoring)
-                          (Icons.image_outlined, 'Logo', () { Navigator.pop(context); _addLogo(); }, false),
+                        // the page's name as text, or its logo as an image
+                        (Icons.alternate_email_rounded, 'Logo', () { Navigator.pop(context); _chooseLogo(); }, false),
                         (Icons.emoji_emotions_outlined, 'Emoji', () { Navigator.pop(context); _openEmojiPicker(); }, false),
                         (Icons.add_photo_alternate_outlined, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
-                        (Icons.alternate_email_rounded, 'Handle', () { Navigator.pop(context); _addUsername(); }, false),
                         (Icons.campaign_rounded, 'CTA', () { Navigator.pop(context); _addCta(); }, false),
                         (Icons.movie_filter_rounded, 'Outro', () { Navigator.pop(context); _addEndingScreen(); }, false),
                         (Icons.palette_rounded, 'Brand', () { Navigator.pop(context); _openBrandKit(); }, false),
@@ -1397,56 +1399,13 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _inlineTextEditor() {
     final s = _selected is SubtitleSegment ? _selected as SubtitleSegment : null;
     const colors = [0xFFFFFFFF, 0xFF000000, 0xFF0E9E6E, 0xFFFFC400, 0xFF12B76A, 0xFF3B9EFF, 0xFF12B886, 0xFF9B5DE5];
+    // read here, in this build, rather than inside the row's own builder
+    final presets = context.watch<CaptionPresetService>().all.take(8).toList();
     return Container(
       color: _kPanel,
       padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.of(context).viewPadding.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        // single compact control row: font · presets · colors · toggles
-        SizedBox(
-          height: 30,
-          child: ListView(scrollDirection: Axis.horizontal, physics: const BouncingScrollPhysics(), children: [
-            // font chip
-            _ghostChip(
-              onTap: () async { _textFocus.unfocus(); await _openFontPicker(); if (mounted && _typing) WidgetsBinding.instance.addPostFrameCallback((_) => _textFocus.requestFocus()); },
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Aa', style: TextStyle(fontFamily: s?.fontFamily, color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(width: 3),
-                const Icon(Icons.expand_more_rounded, size: 13, color: EdColors.inkFaint),
-              ]),
-            ),
-            _chipDivider(),
-            // size steppers (client asked for text size adjust while typing)
-            _ghostChip(
-              onTap: () { if (s != null) setState(() => s.scale = (s.scale - 0.15).clamp(0.4, 4.0)); },
-              child: const Text('A−', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
-            ),
-            _ghostChip(
-              onTap: () { if (s != null) setState(() => s.scale = (s.scale + 0.15).clamp(0.4, 4.0)); },
-              child: const Text('A+', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
-            ),
-            _chipDivider(),
-            for (final p in context.watch<CaptionPresetService>().all.take(8)) _presetChip(s, p),
-            _chipDivider(),
-            // color dots (undoable)
-            for (final c in colors)
-              GestureDetector(
-                onTap: () { if (s != null) _mutate(() => s.color = c); },
-                child: Container(
-                  width: 22, height: 22, margin: const EdgeInsets.only(right: 7),
-                  alignment: Alignment.center,
-                  child: Container(
-                    width: 20, height: 20,
-                    decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: s?.color == c ? _kAccent : EdColors.line, width: s?.color == c ? 2.5 : 1)),
-                  ),
-                ),
-              ),
-            _chipDivider(),
-            // Outline stroke matches the toolbar 'Outline' width (3) for consistency.
-            _miniToggle(Icons.border_color, (s?.strokeWidth ?? 0) > 0, () { if (s != null) _mutate(() => s.strokeWidth = s.strokeWidth > 0 ? 0 : 3); }),
-            _miniToggle(Icons.title, s?.bgEnabled ?? false, () { if (s != null) _mutate(() => s.bgEnabled = !s.bgEnabled); }),
-            _miniToggle(_alignIcon(s?.align ?? TextAlignH.center), true, () { if (s != null) _mutate(() => s.align = TextAlignH.values[(s.align.index + 1) % 3]); }),
-          ]),
-        ),
+        _layerStyleRow(s, colors, presets),
         const SizedBox(height: 8),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(
@@ -1462,7 +1421,7 @@ class _EditorScreenState extends State<EditorScreen> {
               textInputAction: TextInputAction.newline,
               style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w500, fontSize: 14),
               cursorColor: _kAccent,
-              onChanged: (v) => setState(() => s?.text = v),
+              onChanged: (v) => setState(() => s?.setText(v)),
               decoration: InputDecoration(
                 hintText: 'Type your text…  (Enter = new line)',
                 hintStyle: const TextStyle(color: EdColors.inkFaint, fontSize: 14),
@@ -1484,6 +1443,128 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
         ]),
+        // While words are highlighted in the field, colours for just those
+        // words. Below the field, because the phone's Cut / Copy bar opens
+        // above a selection and covered a row placed there.
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _textCtl,
+          builder: (context, v, _) {
+            final sel = v.selection;
+            if (s == null || !sel.isValid || sel.isCollapsed) return const SizedBox.shrink();
+            return Padding(padding: const EdgeInsets.only(top: 8), child: _selectionColorRow(s, sel));
+          },
+        ),
+      ]),
+    );
+  }
+
+  /// The typing row's controls for the whole layer: font, size, looks,
+  /// colour, outline, box and alignment.
+  Widget _layerStyleRow(SubtitleSegment? s, List<int> colors, List<CaptionPreset> presets) => SizedBox(
+        height: 30,
+        child: ListView(scrollDirection: Axis.horizontal, physics: const BouncingScrollPhysics(), children: [
+            // font chip
+            _ghostChip(
+              onTap: () async { _textFocus.unfocus(); await _openFontPicker(); if (mounted && _typing) WidgetsBinding.instance.addPostFrameCallback((_) => _textFocus.requestFocus()); },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('Aa', style: TextStyle(fontFamily: s?.fontFamily, color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(width: 3),
+                const Icon(Icons.expand_more_rounded, size: 13, color: EdColors.inkFaint),
+              ]),
+            ),
+            _chipDivider(),
+            // size steppers (client asked for text size adjust while typing)
+            _ghostChip(
+              onTap: () { if (s != null) setState(() => s.scale = (s.scale - 0.15).clamp(0.4, 4.0)); },
+              child: const Text('A−', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
+            ),
+            _ghostChip(
+              onTap: () { if (s != null) setState(() => s.scale = (s.scale + 0.15).clamp(0.4, 4.0)); },
+              child: const Text('A+', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
+            ),
+            _chipDivider(),
+            for (final p in presets) _presetChip(s, p),
+            _chipDivider(),
+            // color dots (undoable)
+            for (final c in colors)
+              GestureDetector(
+                onTap: () { if (s != null) _mutate(() => s.color = c); },
+                child: Container(
+                  width: 22, height: 22, margin: const EdgeInsets.only(right: 7),
+                  alignment: Alignment.center,
+                  child: Container(
+                    width: 20, height: 20,
+                    decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: s?.color == c ? _kAccent : EdColors.line, width: s?.color == c ? 2.5 : 1)),
+                  ),
+                ),
+              ),
+            _chipDivider(),
+            // Outline stroke matches the toolbar 'Outline' width (3) for consistency.
+            _miniToggle(Icons.border_color, (s?.strokeWidth ?? 0) > 0, () { if (s != null) _mutate(() => s.strokeWidth = s.strokeWidth > 0 ? 0 : 3); }),
+            _miniToggle(Icons.title, s?.bgEnabled ?? false, () { if (s != null) _mutate(() => s.bgEnabled = !s.bgEnabled); }),
+            _miniToggle(_alignIcon(s?.align ?? TextAlignH.center), true, () { if (s != null) _mutate(() => s.align = TextAlignH.values[(s.align.index + 1) % 3]); }),
+          ]),
+        );
+
+  /// Colours for the words highlighted in the field, and nothing else. This
+  /// is what a highlight means in every other editor; recolouring the whole
+  /// title instead was the bug the client hit.
+  Widget _selectionColorRow(SubtitleSegment s, TextSelection sel) {
+    const colors = [0xFFFFFFFF, 0xFF000000, 0xFFFFC400, 0xFFFF7A00, 0xFFDC2626, 0xFFFF4D9E, 0xFF12B76A, 0xFF3B9EFF, 0xFF9B5DE5];
+    final a = sel.start.clamp(0, s.text.length), b = sel.end.clamp(0, s.text.length);
+    // the colour the highlighted words already share, if they do
+    int? current;
+    if (b > a) {
+      current = s.colorAt(a);
+      for (var i = a + 1; i < b; i++) {
+        if (s.colorAt(i) != current) { current = null; break; }
+      }
+    }
+    void paint(int c) {
+      if (b <= a) return;
+      _snapshot();
+      setState(() => s.colorRange(a, b, c));
+    }
+    return SizedBox(
+      height: 30,
+      child: ListView(scrollDirection: Axis.horizontal, physics: const BouncingScrollPhysics(), children: [
+        Container(
+          height: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          margin: const EdgeInsets.only(right: 9, top: 2, bottom: 2),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: EdColors.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: EdColors.line)),
+          child: Text(b - a == 1 ? '1 letter' : 'Selected words',
+              style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12)),
+        ),
+        for (final c in colors)
+          Semantics(
+            button: true,
+            selected: current == c,
+            label: 'Colour the selected words',
+            child: GestureDetector(
+              onTap: () => paint(c),
+              child: Container(
+                width: 26, height: 26, margin: const EdgeInsets.only(right: 7, top: 2, bottom: 2),
+                alignment: Alignment.center,
+                child: Container(
+                  width: 22, height: 22,
+                  decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle,
+                      border: Border.all(color: current == c ? _kAccent : EdColors.line, width: current == c ? 2.5 : 1)),
+                ),
+              ),
+            ),
+          ),
+        _chipDivider(),
+        // back to the layer's own colour
+        _ghostChip(
+          onTap: () => paint(s.color),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.format_color_reset_rounded, size: 14, color: EdColors.ink),
+            SizedBox(width: 4),
+            Text('Reset', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 12.5)),
+          ]),
+        ),
       ]),
     );
   }
@@ -2044,8 +2125,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Every kind a layer can belong to, in add-menu order. The layers sheet and
   /// the timeline both read this, so they cannot end up grouping differently.
   static const List<(String, String, IconData)> kLayerKinds = [
+    ('title', 'Title', Icons.format_size_rounded),
     ('text', 'Subtitles', Icons.title_rounded),
-    ('handle', 'Handle', Icons.alternate_email_rounded),
+    // the page's name as text - the client's "logo / watermark"
+    ('handle', 'Logo', Icons.alternate_email_rounded),
     ('cta', 'CTA', Icons.campaign_rounded),
     ('outro', 'Outro', Icons.movie_filter_rounded),
     ('emoji', 'Emoji', Icons.emoji_emotions_outlined),
@@ -2085,6 +2168,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// One colour per kind so a timeline block reads as what it is even when the
   /// label is clipped to a few characters.
   Color _layerColor(Object it) => switch (_layerKind(it)) {
+        'title' => const Color(0xFF8B6CF0),
         'handle' => const Color(0xFF2E8BD6),
         'cta' => const Color(0xFF0E9E6E),
         'outro' => const Color(0xFFB2642E),
@@ -2111,7 +2195,64 @@ class _EditorScreenState extends State<EditorScreen> {
   /// stripped: they mean nothing on the customer's phone (font families are
   /// bundled with the app, so the look survives; a path would not). The author's
   /// own trim is dropped too — that is the customer's call.
-  void _saveAuthorLayers() {
+  Future<void> _saveAuthorLayers() async {
+    // A hidden layer ships hidden: no customer sees it, in the player or in
+    // their editor's preview. The client's title went out that way, one tap
+    // on the eye away from what they meant, so say so before it goes.
+    final hidden = [
+      for (final s in _project!.subtitles)
+        if (s.hidden && s.text.trim().isNotEmpty) s,
+    ];
+    final logoHidden = _project!.logoPath != null && _project!.logoHidden;
+    if (hidden.isNotEmpty || logoHidden) {
+      final names = [
+        for (final s in hidden) '"${s.text.trim()}"',
+        if (logoHidden) 'the image logo',
+      ];
+      final n = names.length;
+      final show = await showModalBottomSheet<bool>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => Container(
+          decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(ctx).viewPadding.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Center(child: _Grabber()),
+            const SizedBox(height: 6),
+            Text(n == 1 ? '1 layer is hidden' : '$n layers are hidden',
+                style: const TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('${names.take(3).join(', ')}${n > 3 ? ' and ${n - 3} more' : ''}. '
+                'Customers will not see ${n == 1 ? 'it' : 'them'} on the clip.',
+                style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4)),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: PrimaryButton(
+                  label: n == 1 ? 'Show it and save' : 'Show them and save',
+                  icon: Icons.visibility_rounded,
+                  onPressed: () => Navigator.pop(ctx, true)),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep hidden and save', style: TextStyle(color: EdColors.inkMuted)),
+              ),
+            ),
+          ]),
+        ),
+      );
+      if (show == null || !mounted) return; // dismissed: stay and look
+      if (show) {
+        setState(() {
+          for (final s in hidden) {
+            s.hidden = false;
+          }
+          if (logoHidden) _project!.logoHidden = false;
+        });
+      }
+    }
     final snap = _project!.snapshot();
     // Text sizes are in VIDEO pixels, so they only mean something against the
     // frame they were laid out on — record it so the customer's copy can be
@@ -2132,7 +2273,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     // Stickers reference image files on the author's device — they can't travel.
     snap['stk'] = <dynamic>[];
-    Navigator.of(context).pop(snap);
+    if (mounted) Navigator.of(context).pop(snap);
   }
 
   // ---------- caption sync: do the captions line up with the video? ----------
@@ -2464,7 +2605,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final res = await FilePicker.platform.pickFiles(type: FileType.image);
     final path = res?.files.single.path;
     if (path == null || !mounted) return;
-    if (_project!.logoPath != null) {
+    // Laying out a clip, a second image replaces the first: stickers stay on
+    // the author's phone, so it would never reach a customer.
+    if (_project!.logoPath != null && !widget.isAuthoring) {
       _addSticker(path);
       return;
     }
@@ -2475,13 +2618,52 @@ class _EditorScreenState extends State<EditorScreen> {
     });
   }
 
+  /// Logo: the page's name typed out, which is what meme pages stamp on a
+  /// clip, or an image of the page's logo.
+  void _chooseLogo() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        Widget option(IconData icon, String title, String note, VoidCallback onTap) => ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Container(
+                width: 40, height: 40, alignment: Alignment.center,
+                decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: EdColors.line)),
+                child: Icon(icon, size: 20, color: EdColors.ink),
+              ),
+              title: Text(title, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14.5)),
+              subtitle: Text(note, style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5)),
+              onTap: () {
+                Navigator.pop(ctx);
+                onTap();
+              },
+            );
+        return Container(
+          decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          padding: EdgeInsets.fromLTRB(14, 10, 14, 12 + MediaQuery.of(ctx).viewPadding.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Center(child: _Grabber()),
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 4),
+              child: Text('Logo', style: TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            option(Icons.alternate_email_rounded, 'Text logo', 'Your page name, like @yourpage', _addUsername),
+            option(Icons.image_outlined, 'Image logo', 'A PNG of your logo', _addLogo),
+          ]),
+        );
+      },
+    );
+  }
+
   /// A headline across the top for the whole clip - what a page puts over a
   /// clip before the captions start.
   void _addTitle() {
     _snapshot();
     final dz = _duration;
     final seg = SubtitleSegment(
-        text: '', start: 0, end: dz <= 0 ? 3 : dz, fontSize: 52, dx: 0.5, dy: 0.12, bold: true, z: _topZ());
+        text: '', start: 0, end: dz <= 0 ? 3 : dz, fontSize: 52, dx: 0.5, dy: 0.12, bold: true, z: _topZ(),
+        kind: 'title');
     setState(() {
       _project!.subtitles.add(seg);
       _project!.subtitles.sort((a, b) => a.start.compareTo(b.start));
@@ -2831,7 +3013,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// unfinished — a "@yourpage" sitting in the corner of a finished video.
   static const Map<String, String> kPlaceholderText = {
     'logo': '@yourpage',
-    'handle': '@yourhandle',
+    'handle': '@yourpage',
     'cta': 'Follow for more',
     'outro': 'Thanks for watching',
   };
@@ -2844,7 +3026,8 @@ class _EditorScreenState extends State<EditorScreen> {
     for (final s in _project!.subtitles) {
       if (s.hidden) continue;
       final t = s.text.trim();
-      if (t.isEmpty || t == kPlaceholderText[s.kind]) out.add(s);
+      // drafts made before the logo took over the handle say @yourhandle
+      if (t.isEmpty || t == kPlaceholderText[s.kind] || (s.kind == 'handle' && t == '@yourhandle')) out.add(s);
     }
     return out;
   }
@@ -2874,18 +3057,18 @@ class _EditorScreenState extends State<EditorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Center(child: _Grabber()),
           const SizedBox(height: 6),
-          const Text('Add your handle to export',
+          const Text('Add your logo to export',
               style: TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           const Text(
-              'Free exports carry the page they came from. Add your handle and it goes on the clip — '
-              'you can place and style it like any other layer.',
+              'Free exports carry the page they came from. Type your page name as your logo and it goes '
+              'on the clip. You can place and style it like any other layer.',
               style: TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4)),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: PrimaryButton(
-                label: 'Add handle',
+                label: 'Add logo',
                 icon: Icons.alternate_email_rounded,
                 onPressed: () => Navigator.pop(ctx, true)),
           ),
@@ -3545,65 +3728,38 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  /// Live-preview drop shadow derived from the SAME params the export burns
-  /// (text_render.dart), scaled to on-screen px so preview matches the export.
-  Shadow _paramShadow(SubtitleSegment s, double scale) {
-    final ang = s.shadowAngle * math.pi / 180.0;
-    final d = (s.shadowDistance / 100.0) * s.effectiveSize * scale;
-    return Shadow(
-      color: Color(s.shadowColor).withOpacity(s.shadowOpacity.clamp(0.0, 1.0)),
-      blurRadius: s.shadowBlur.clamp(0.0, 1.0) * s.effectiveSize * scale * 0.4,
-      offset: Offset(math.cos(ang) * d, math.sin(ang) * d),
-    );
+  /// The share of the frame a layer's centre can travel along one axis while
+  /// the whole layer stays on the frame.
+  static (double, double) _insideRange(double extent, double frame) {
+    if (frame <= 0 || extent >= frame) return (0.5, 0.5);
+    final half = extent / 2 / frame;
+    return (math.max(0.03, half), math.min(0.97, 1 - half));
   }
+
+  /// The size of the layer being dragged, read when the drag starts. The text
+  /// stays on the frame, so its centre can only travel as far as its own
+  /// width allows - and a drag has to know that to move the moment the
+  /// finger does.
+  Size _gBox = Size.zero;
 
   Widget _subOverlay(SubtitleSegment s, double w, double h, double scale, double t) {
     final selected = identical(_selected, s);
-    final text = Container(
-      constraints: BoxConstraints(maxWidth: w * 0.92),
-      padding: EdgeInsets.symmetric(horizontal: s.bgEnabled ? 7 : 3, vertical: s.bgEnabled ? 3 : 2),
-      decoration: BoxDecoration(
-        color: s.bgEnabled ? Color(s.bgColor) : null,
-        borderRadius: BorderRadius.circular(5),
-        border: selected ? Border.all(color: _kAccent, width: 1.5) : null,
-      ),
-      child: Text(
-        s.text.isEmpty ? 'Text' : s.text,
-        textAlign: switch (s.align) { TextAlignH.left => TextAlign.left, TextAlignH.right => TextAlign.right, TextAlignH.center => TextAlign.center },
-        style: TextStyle(
-          fontFamily: s.fontFamily,
-          color: s.uiColor,
-          // Only a lower legibility floor — no upper cap, so the on-screen size
-          // tracks the export 1:1 (export composites the PNG at effectiveSize,
-          // no ceiling). A hard 90px cap here made big text look smaller than it
-          // exported on short clips / large canvases (WYSIWYG break).
-          fontSize: (s.effectiveSize * scale).clamp(9, double.infinity),
-          fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,
-          fontStyle: s.italic ? FontStyle.italic : FontStyle.normal,
-          letterSpacing: s.letterSpacing * scale,
-          height: s.lineHeight,
-          // WYSIWYG shadow: derive from the same params the export burns, so
-          // preview == exported PNG (and it shows even alongside a stroke).
-          shadows: s.strokeWidth > 0
-              ? [
-                  if (s.shadow) _paramShadow(s, scale),
-                  for (final o in const [Offset(-1, -1), Offset(1, -1), Offset(1, 1), Offset(-1, 1)]) Shadow(color: Color(s.strokeColor), offset: o * (s.strokeWidth * scale).clamp(0.5, 4)),
-                ]
-              : (s.shadow ? [_paramShadow(s, scale)] : const [Shadow(color: Colors.black54, blurRadius: 3)]),
-        ),
-      ),
-    );
-    return Align(
-      alignment: Alignment(s.dx * 2 - 1, s.dy * 2 - 1),
+    final text = LayerTextBox(seg: s, scale: scale, frameWidth: w, outline: selected ? _kAccent : null);
+    return CenterInside(
+      dx: s.dx,
+      dy: s.dy,
       child: _HandleStack(children: [
-        GestureDetector(
+        Builder(builder: (box) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = s),
           onScaleStart: (d) {
             setState(() => _selected = s);
             _gestureSnapped = false;
-            _gDx = s.dx;
-            _gDy = s.dy;
+            _gBox = (box.findRenderObject() as RenderBox?)?.size ?? Size.zero;
+            // start from where the layer is drawn, which for a layer pushed
+            // against an edge is not where its stored centre says
+            _gDx = keepInside(s.dx * w, _gBox.width, w) / w;
+            _gDy = keepInside(s.dy * h, _gBox.height, h) / h;
             _gScale = s.scale;
             _gRot = s.rotation;
           },
@@ -3613,10 +3769,12 @@ class _EditorScreenState extends State<EditorScreen> {
               _snapshot();
               _gestureSnapped = true;
             }
-            _gDx = (_gDx + d.focalPointDelta.dx / w).clamp(0.0, 1.0).toDouble();
-            _gDy = (_gDy + d.focalPointDelta.dy / h).clamp(0.0, 1.0).toDouble();
-            s.dx = _snap(_gDx, 0.5).clamp(0.03, 0.97).toDouble();
-            s.dy = _snap(_gDy, 0.5).clamp(0.03, 0.97).toDouble();
+            final (x0, x1) = _insideRange(_gBox.width, w);
+            final (y0, y1) = _insideRange(_gBox.height, h);
+            _gDx = (_gDx + d.focalPointDelta.dx / w).clamp(x0, x1).toDouble();
+            _gDy = (_gDy + d.focalPointDelta.dy / h).clamp(y0, y1).toDouble();
+            s.dx = _snap(_gDx, 0.5).clamp(x0, x1).toDouble();
+            s.dy = _snap(_gDy, 0.5).clamp(y0, y1).toDouble();
             _snapX = (s.dx - 0.5).abs() < 0.001;
             _snapY = (s.dy - 0.5).abs() < 0.001;
             _snapHaptic(_snapX, _snapY);
@@ -3644,7 +3802,7 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             );
           }),
-        ),
+        )),
         if (selected && !s.locked) ...[
           Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
           Positioned(right: -19, top: -19, child: _cornerBtn(Icons.edit_rounded, () => _startTyping(s))),
@@ -3802,9 +3960,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _stickerOverlay(StickerOverlay st, double w, double h, double t) {
     final selected = identical(_selected, st);
-    return Align(
-      alignment: Alignment(st.dx * 2 - 1, st.dy * 2 - 1),
-      child: _HandleStack(children: [
+    // Centred on (dx, dy), as the export centres it. Aligning by the edges put
+    // an off-centre sticker somewhere else on screen than in the file.
+    return Positioned(
+      left: st.dx * w,
+      top: st.dy * h,
+      child: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: _HandleStack(children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = st),
@@ -3866,7 +4029,8 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
         if (selected && st.locked)
           Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
-      ]),
+        ]),
+      ),
     );
   }
 

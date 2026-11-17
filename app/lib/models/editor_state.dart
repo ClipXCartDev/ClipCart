@@ -44,6 +44,49 @@ extension OverlayAnimMeta on OverlayAnim {
       };
 }
 
+/// Part of a layer's words in a colour of their own: [start, end) in the
+/// layer's text, as UTF-16 offsets — the same units a text field's selection
+/// is in, so a selection becomes a run without translation.
+class ColorRun {
+  const ColorRun(this.start, this.end, this.color);
+  final int start, end;
+  final int color; // ARGB
+
+  List<int> toJson() => [start, end, color];
+
+  static ColorRun? fromJson(Object? j) {
+    if (j is! List || j.length < 3) return null;
+    final a = j[0], b = j[1], c = j[2];
+    if (a is! num || b is! num || c is! num) return null;
+    return ColorRun(a.toInt(), b.toInt(), c.toInt());
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ColorRun && other.start == start && other.end == end && other.color == color;
+  @override
+  int get hashCode => Object.hash(start, end, color);
+  @override
+  String toString() => 'ColorRun($start, $end, ${color.toRadixString(16)})';
+}
+
+/// Where a layer's centre lands once the layer is kept inside the frame.
+///
+/// The layer is centred on [center] unless that would push part of it past
+/// an edge, in which case it sits against that edge; one wider than the
+/// frame is centred. The editor, the player and the export all place text
+/// by this rule, so a caption dragged to the edge is exactly where it shows
+/// and exactly where it renders.
+double keepInside(double center, double extent, double frame) {
+  if (extent >= frame) return frame / 2;
+  final half = extent / 2;
+  return center.clamp(half, frame - half).toDouble();
+}
+
+/// How wide a caption may run before it wraps, as a share of the frame.
+/// The editor wraps at this width and the export lays the text out to it.
+const double kTextMaxWidthFrac = 0.92;
+
 /// One timed, positioned subtitle layer. dx/dy are 0..1 fractions of the canvas
 /// (center of the text). scale multiplies fontSize; stroke + bg are burned on export.
 class SubtitleSegment {
@@ -85,12 +128,19 @@ class SubtitleSegment {
     this.locked = false,
     this.kind = 'text',
     this.line = 0,
-  });
+    List<ColorRun>? runs,
+  }) : runs = runs ?? [];
 
-  /// Which add-menu button produced this layer: text, logo, handle, cta or
-  /// outro. They are all the same object, so without the tag they all read as
-  /// plain text and collapse into one group in the timeline and layers sheet.
+  /// Which add-menu button produced this layer: title, text, handle (the
+  /// page's logo, as text), cta or outro. They are all the same object, so
+  /// without the tag they all read as plain text and collapse into one group
+  /// in the timeline and layers sheet.
   String kind;
+
+  /// Words coloured apart from the rest. Highlighting one word of a title and
+  /// picking a colour used to recolour the whole title, which is not what a
+  /// highlight means anywhere else.
+  List<ColorRun> runs;
 
   /// Which timeline line this caption was put on.
   ///
@@ -161,7 +211,118 @@ class SubtitleSegment {
         shadowColor: shadowColor, shadowOpacity: shadowOpacity, shadowBlur: shadowBlur,
         shadowDistance: shadowDistance, shadowAngle: shadowAngle,
         opacity: opacity, locked: locked, kind: kind, line: line,
+        runs: [...runs],
       );
+
+  /// Change the words, carrying any coloured words along with them.
+  ///
+  /// Typing goes through here so a coloured word stays coloured when text is
+  /// added before it, grows when typed into, and goes when it is deleted.
+  void setText(String v) {
+    if (runs.isNotEmpty) runs = remapRuns(runs, text, v);
+    text = v;
+  }
+
+  /// Colour [start, end) of the text, over whatever colour it had.
+  ///
+  /// Picking the layer's own colour for a range clears the range back to it,
+  /// so a highlight can always be undone by choosing the base colour again.
+  void colorRange(int start, int end, int color) {
+    final a = start.clamp(0, text.length), b = end.clamp(0, text.length);
+    if (b <= a) return;
+    final kept = <ColorRun>[];
+    for (final r in runs) {
+      if (r.end <= a || r.start >= b) {
+        kept.add(r);
+        continue;
+      }
+      if (r.start < a) kept.add(ColorRun(r.start, a, r.color));
+      if (r.end > b) kept.add(ColorRun(b, r.end, r.color));
+    }
+    if (color != this.color) kept.add(ColorRun(a, b, color));
+    kept.sort((x, y) => x.start.compareTo(y.start));
+    // neighbours in one colour are one run
+    final merged = <ColorRun>[];
+    for (final r in kept) {
+      if (merged.isNotEmpty && merged.last.end == r.start && merged.last.color == r.color) {
+        merged[merged.length - 1] = ColorRun(merged.last.start, r.end, r.color);
+      } else {
+        merged.add(r);
+      }
+    }
+    runs = merged;
+  }
+
+  /// The colour [offset] is drawn in.
+  int colorAt(int offset) {
+    for (final r in runs) {
+      if (offset >= r.start && offset < r.end) return r.color;
+    }
+    return color;
+  }
+
+  /// The words as one span: [base] for the whole, with each coloured run
+  /// overriding only its colour. Preview and export both draw from this, so
+  /// a highlighted word cannot show in one and not the other.
+  TextSpan richSpan(TextStyle base) {
+    final t = text.isEmpty ? 'Text' : text;
+    final valid = text.isEmpty ? const <ColorRun>[] : _validRuns();
+    if (valid.isEmpty) return TextSpan(text: t, style: base);
+    final kids = <TextSpan>[];
+    var at = 0;
+    for (final r in valid) {
+      if (r.start > at) kids.add(TextSpan(text: t.substring(at, r.start)));
+      kids.add(TextSpan(text: t.substring(r.start, r.end), style: TextStyle(color: Color(r.color))));
+      at = r.end;
+    }
+    if (at < t.length) kids.add(TextSpan(text: t.substring(at)));
+    return TextSpan(style: base, children: kids);
+  }
+
+  /// Runs clipped to the text, in order, never overlapping. Saved data is
+  /// not trusted to be tidy: a run past the end would throw on substring.
+  List<ColorRun> _validRuns() {
+    final n = text.length;
+    final sorted = [...runs]..sort((a, b) => a.start.compareTo(b.start));
+    final out = <ColorRun>[];
+    var floor = 0;
+    for (final r in sorted) {
+      final a = r.start.clamp(floor, n), b = r.end.clamp(0, n);
+      if (b <= a) continue;
+      out.add(ColorRun(a, b, r.color));
+      floor = b;
+    }
+    return out;
+  }
+
+  /// Carry [runs] from [oldText] over to [newText].
+  ///
+  /// The edit is found as the stretch between the longest common start and
+  /// the longest common end of the two texts. A run before it stays, a run
+  /// after it moves by the change in length, and a run that overlaps it
+  /// stretches over whatever replaced it. A run left empty is dropped.
+  static List<ColorRun> remapRuns(List<ColorRun> runs, String oldText, String newText) {
+    if (runs.isEmpty || oldText == newText) return [...runs];
+    final ol = oldText.length, nl = newText.length;
+    final shorter = ol < nl ? ol : nl;
+    var p = 0;
+    while (p < shorter && oldText.codeUnitAt(p) == newText.codeUnitAt(p)) {
+      p++;
+    }
+    var q = 0;
+    while (q < ol - p && q < nl - p && oldText.codeUnitAt(ol - 1 - q) == newText.codeUnitAt(nl - 1 - q)) {
+      q++;
+    }
+    final oldEnd = ol - q, newEnd = nl - q, delta = nl - ol;
+    int mapStart(int x) => x <= p ? x : (x >= oldEnd ? x + delta : p);
+    int mapEnd(int x) => x <= p ? x : (x >= oldEnd ? x + delta : newEnd);
+    final out = <ColorRun>[];
+    for (final r in runs) {
+      final a = mapStart(r.start).clamp(0, nl), b = mapEnd(r.end).clamp(0, nl);
+      if (b > a) out.add(ColorRun(a, b, r.color));
+    }
+    return out;
+  }
 
   /// Work out what a layer saved before kinds existed actually is.
   ///
@@ -198,6 +359,7 @@ class SubtitleSegment {
         'ls': letterSpacing, 'lh': lineHeight, 'bo': bold, 'it': italic, 'sh': shadow,
         'shc': shadowColor, 'sho': shadowOpacity, 'shb': shadowBlur, 'shd': shadowDistance, 'sha': shadowAngle,
         'op': opacity, 'lk': locked, 'k': kind, 'ln': line,
+        if (runs.isNotEmpty) 'rs': [for (final r in runs) r.toJson()],
       };
 
   factory SubtitleSegment.fromJson(Map<String, dynamic> j) => SubtitleSegment(
@@ -222,6 +384,10 @@ class SubtitleSegment {
         opacity: (j['op'] as num?)?.toDouble() ?? 1.0,
         locked: (j['lk'] as bool?) ?? false,
         line: (j['ln'] as int?) ?? 0,
+        runs: [
+          for (final r in (j['rs'] as List?) ?? const [])
+            if (ColorRun.fromJson(r) case final run?) run,
+        ],
       );
 }
 
