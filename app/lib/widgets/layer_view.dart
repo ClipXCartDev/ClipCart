@@ -51,9 +51,10 @@ class LayerTextBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = seg;
-    // Only a lower legibility floor - no upper cap, so the on-screen size
-    // tracks the export, which has none either.
-    final size = (s.effectiveSize * scale).clamp(9.0, double.infinity).toDouble();
+    // The size the export will burn, scaled to the screen, with no floor and
+    // no cap. A 9 dp "legibility" floor drew a small logo half as big again
+    // as the file it exported to - the client's own @clipscart at 40%.
+    final size = math.max(0.5, s.effectiveSize * scale);
     final radius = BorderRadius.circular(TextBoxMetrics.radius(size));
     final style = TextStyle(
       fontFamily: s.fontFamily,
