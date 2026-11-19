@@ -262,7 +262,9 @@ class _TimelinePanelState extends State<TimelinePanel> {
                 c.maxWidth > 0 &&
                 (c.maxWidth - _fitWidth).abs() > 8) {
               final fit = TimelineScale.fit(widget.duration, c.maxWidth - _pad * 2);
-              _scale = fit.zoom >= 1.0 ? fit : TimelineScale(1.0);
+              // 0.6 keeps a ten-second clip whole on a phone and still gives
+              // a three-second caption room for its first words
+              _scale = fit.zoom >= 0.6 ? fit : TimelineScale(0.6);
               _fitWidth = c.maxWidth;
             }
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
