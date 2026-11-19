@@ -461,45 +461,57 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
     });
   }
 
-  /// A clip that came with layers, shown whole: a title in the top corner or
-  /// a logo on the edge is the point of the layout, so nothing is cropped
-  /// off, and the clip sits above the bottom panel so its captions stay
-  /// readable. Bare clips keep the edge-to-edge view above.
+  /// A clip that came with layers, shown whole and as wide as the screen.
+  ///
+  /// Whole, because a title in the top band or a logo on the edge is the
+  /// point of the layout and cropping the frame would cut them. As wide as
+  /// the screen, because fitting it above the bottom panel left a strip down
+  /// each side on taller panels (client, 2026-11-18). When the full-width
+  /// frame fits above the panel it is centred there; when it does not, it
+  /// starts under the status bar and the panel lies over its foot, as on any
+  /// reels app.
   Widget _designedPage(Clip clip, ClipDesign design, VideoPlayerController? c, bool ready, VoidCallback toggle) {
-    final top = MediaQuery.of(context).padding.top + 4;
+    final top = MediaQuery.of(context).padding.top;
     // the panel's first stretch is a fade over the footage, not content
     final bottom = math.max(0.0, _panelH - 70);
+    final video = ready ? c!.value.size : const Size(720, 1280);
+    final f = design.frameFor(video);
+    final ar = f.width / f.height;
     return GestureDetector(
       onTap: toggle,
-      child: Stack(fit: StackFit.expand, children: [
-        if (clip.thumb != null)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-            child: Opacity(
-              opacity: 0.7,
-              child: CachedNetworkImage(imageUrl: clip.thumb!, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fill()),
-            ),
-          )
-        else
-          _fill(),
-        Padding(
-          padding: EdgeInsets.only(top: top, bottom: bottom, left: 8, right: 8),
-          child: ready
-              ? FittedBox(
-                  fit: BoxFit.contain,
-                  child: DesignedClip(controller: c!, design: design),
-                )
-              : (clip.thumb != null
-                  ? CachedNetworkImage(
-                      imageUrl: clip.thumb!,
-                      fit: BoxFit.contain,
-                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                    )
-                  : const Center(child: CircularProgressIndicator(color: EdColors.brand))),
-        ),
-        if (ready && !c!.value.isPlaying)
-          Center(child: GlassPlayButton(playing: false, size: 66, onTap: toggle)),
-      ]),
+      child: LayoutBuilder(builder: (context, box) {
+        var w = box.maxWidth, h = w / ar;
+        if (h > box.maxHeight - top) {
+          h = box.maxHeight - top;
+          w = h * ar;
+        }
+        final room = box.maxHeight - top - bottom;
+        final y = h <= room ? top + (room - h) / 2 : top;
+        return Stack(children: [
+          // black, so a Fit frame's own black bands run on into the screen
+          const Positioned.fill(child: ColoredBox(color: Colors.black)),
+          Positioned(
+            left: (box.maxWidth - w) / 2,
+            top: y,
+            width: w,
+            height: h,
+            child: ready
+                ? FittedBox(fit: BoxFit.fill, child: DesignedClip(controller: c!, design: design))
+                : ColoredBox(
+                    color: Color(design.project.videoBgColor),
+                    child: clip.thumb != null
+                        ? CachedNetworkImage(
+                            imageUrl: clip.thumb!,
+                            fit: BoxFit.contain,
+                            errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                          )
+                        : const Center(child: CircularProgressIndicator(color: EdColors.brand)),
+                  ),
+          ),
+          if (ready && !c!.value.isPlaying)
+            Center(child: GlassPlayButton(playing: false, size: 66, onTap: toggle)),
+        ]);
+      }),
     );
   }
 

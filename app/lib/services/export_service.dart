@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -234,24 +233,10 @@ class ExportService {
     final size = await _sourceSize(src);
     double? wrapWidth;
     if (size != null) {
+      // the output frame, which text sizes are measured against in the
+      // editor too: the crop for Fill, the padded box for Fit
       final (sw, sh) = size;
-      final ar = p.aspect.ratio;
-      if (ar == null) {
-        wrapWidth = sw.toDouble();
-      } else {
-        final cropW = math.min(sw.toDouble(), sh * ar);
-        wrapWidth = cropW;
-        if (p.videoFitContain) {
-          // Fit pads the source OUT to the shape instead of cropping it in,
-          // so this frame is bigger than the crop the editor measures text
-          // against. Text is in pixels: at the crop's size it came out a
-          // fraction of the size shown (a square clip set to 9:16, about
-          // half). Scaled by the same ratio it keeps its share of the frame.
-          final boxW = math.max(sw.toDouble(), sh * ar);
-          k *= boxW / cropW;
-          wrapWidth = boxW;
-        }
-      }
+      wrapWidth = VideoGeometry.frameIn(sw.toDouble(), sh.toDouble(), p.aspect.ratio, p.videoFitContain).w;
     }
 
     // Render each VISIBLE, in-window subtitle to a PNG at video-pixel size.

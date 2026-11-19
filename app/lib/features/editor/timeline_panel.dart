@@ -252,12 +252,17 @@ class _TimelinePanelState extends State<TimelinePanel> {
         _zoomBar(),
         Expanded(
           child: LayoutBuilder(builder: (context, c) {
-            // Start showing the whole clip; after that the zoom is the user's.
+            // Start showing the whole clip when it fits at a readable zoom;
+            // after that the zoom is the user's. A two-minute clip squeezed
+            // onto one screen left each caption a sliver with room for an
+            // icon and not a word of its text, where other editors open at a
+            // zoom that reads and let the track scroll.
             if (!_userZoomed &&
                 widget.duration > 0 &&
                 c.maxWidth > 0 &&
                 (c.maxWidth - _fitWidth).abs() > 8) {
-              _scale = TimelineScale.fit(widget.duration, c.maxWidth - _pad * 2);
+              final fit = TimelineScale.fit(widget.duration, c.maxWidth - _pad * 2);
+              _scale = fit.zoom >= 1.0 ? fit : TimelineScale(1.0);
               _fitWidth = c.maxWidth;
             }
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -865,18 +870,27 @@ class _TimelinePanelState extends State<TimelinePanel> {
               ? Border.all(color: Colors.white, width: 2)
               : Border.all(color: EdColors.bg, width: 1),
         ),
-        padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 7),
-        child: Row(children: [
-          Icon(icon, size: 13, color: fg),
-          const SizedBox(width: 5),
-          Expanded(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
-          ),
-          if (trailing != null) trailing,
-        ]),
+        padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 4),
+        // A narrow block keeps its words and drops the icon: the words say
+        // which caption it is, the icon only says it is one, which the lane
+        // already does.
+        child: LayoutBuilder(builder: (context, c) {
+          final roomy = c.maxWidth >= 56;
+          return Row(children: [
+            if (roomy) ...[
+              Icon(icon, size: 13, color: fg),
+              const SizedBox(width: 5),
+            ],
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: roomy ? TextOverflow.ellipsis : TextOverflow.clip,
+                  softWrap: false,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+            ),
+            if (trailing != null) trailing,
+          ]);
+        }),
       );
   }
 }

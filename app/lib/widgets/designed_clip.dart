@@ -53,14 +53,11 @@ class ClipDesign {
     return drawsSomething ? d : null;
   }
 
-  /// The frame the layers sit on, in the video's pixels: the footage cut to
-  /// the shape the creator chose, as the editor's canvas is.
+  /// The frame the layers sit on, in the video's pixels: the output frame
+  /// the editor measures against and the export renders.
   Size frameFor(Size video) {
-    final vw = video.width > 0 ? video.width : 720.0;
-    final vh = video.height > 0 ? video.height : 1280.0;
-    final ar = project.aspect.ratio;
-    final cropH = ar == null ? vh : math.min(vh, vw / ar);
-    return Size(cropH * (ar ?? vw / vh), cropH);
+    final f = VideoGeometry.frameIn(video.width, video.height, project.aspect.ratio, project.videoFitContain);
+    return Size(f.w, f.h);
   }
 }
 

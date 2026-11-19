@@ -3,6 +3,7 @@
 // same words while the text around them is typed, deleted and replaced.
 
 import 'package:clipcart/models/editor_state.dart';
+import 'package:clipcart/models/video_geometry.dart';
 import 'package:clipcart/widgets/designed_clip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,6 +154,38 @@ void main() {
         'subs': [{'t': 'hi', 's': 0.0, 'e': 3.0, 'c': white, 'fs': 44.0, 'dx': 0.5, 'dy': 0.5}],
       })!;
       expect(d.frameFor(const Size(720, 1280)), const Size(720, 720));
+    });
+  });
+
+  group('the frame text is measured against', () {
+    test('a landscape clip set to 9:16 Fit is the padded 9:16 box, not the crop', () {
+      // the client's comparison with another editor: captions there sat small
+      // under the picture; here they covered it, measured against a frame
+      // half the real one's width
+      final f = VideoGeometry.frameIn(1280, 720, 9 / 16, true);
+      expect(f.w, 1280);
+      expect(f.h, closeTo(2275.6, 0.1));
+    });
+
+    test('the same clip set to 9:16 Fill is the crop', () {
+      final f = VideoGeometry.frameIn(1280, 720, 9 / 16, false);
+      expect(f.h, 720);
+      expect(f.w, closeTo(405, 0.1));
+    });
+
+    test('no shape chosen is the source itself', () {
+      final f = VideoGeometry.frameIn(720, 1280, null, true);
+      expect((f.w, f.h), (720.0, 1280.0));
+    });
+
+    test('the player lays a Fit design out on the same box', () {
+      final d = ClipDesign.from({
+        'aspect': 1, 'videoFitContain': true,
+        'subs': [{'t': 'hi', 's': 0.0, 'e': 3.0, 'c': white, 'fs': 44.0, 'dx': 0.5, 'dy': 0.82}],
+      })!;
+      final f = d.frameFor(const Size(720, 720));
+      expect(f.width, 720);
+      expect(f.height, closeTo(1280, 0.1));
     });
   });
 }

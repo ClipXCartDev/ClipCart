@@ -12,6 +12,8 @@
 /// *what* to draw, because neither one computes the scale or the pan itself.
 library;
 
+import 'dart:math' as math;
+
 /// Cover-crop overscan. A hair of zoom on a cover-crop hides the 1px seam that
 /// otherwise shows on the frame edge after an aspect change. Defined once:
 /// if this ever changes, both renderers move together or neither does.
@@ -122,6 +124,21 @@ class VideoGeometry {
       bgColor: bgColor,
       mode: mode,
     );
+  }
+
+  /// The output frame, in the source's pixels: the frame that text sizes are
+  /// measured against, by the editor, the player and the export alike.
+  ///
+  /// With no shape chosen it is the source. A Fill crops the source in to the
+  /// shape; a Fit pads it out to the shape, so its frame is the larger one.
+  /// The editor used to measure a Fit against the crop instead, a frame up to
+  /// half the real one's size, and every caption on a landscape clip set to
+  /// 9:16 came out about twice as big as any other editor would draw it.
+  static ({double w, double h}) frameIn(double srcW, double srcH, double? aspect, bool fit) {
+    final w = srcW > 0 ? srcW : 720.0, h = srcH > 0 ? srcH : 1280.0;
+    if (aspect == null || aspect <= 0) return (w: w, h: h);
+    final fh = fit ? math.max(h, w / aspect) : math.min(h, w / aspect);
+    return (w: fh * aspect, h: fh);
   }
 
   /// How far the picture can travel before it pulls away from the frame edge.

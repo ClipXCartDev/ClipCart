@@ -1230,6 +1230,25 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
                 const SizedBox(width: 14),
               ],
+              // Every caption at once, for a file of thirty: picking them one
+              // by one to restyle or delete them all was the client's ask.
+              if (inKind && selectMode && shown.isNotEmpty) ...[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setSheet(() {
+                    if (sel.length == shown.length) {
+                      sel.clear();
+                    } else {
+                      sel
+                        ..clear()
+                        ..addAll(shown);
+                    }
+                  }),
+                  child: Text(sel.length == shown.length ? 'Select none' : 'Select all',
+                      style: const TextStyle(color: _kAccent, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 16),
+              ],
               if (inKind && shown.isNotEmpty)
                 GestureDetector(
                   onTap: () => setSheet(() { selectMode = !selectMode; sel.clear(); }),
@@ -3566,9 +3585,11 @@ class _EditorScreenState extends State<EditorScreen> {
             // crop height. With a crop, the visible source height = min(ih, iw/ar).
             final srcW = _vc!.value.size.width == 0 ? 720.0 : _vc!.value.size.width;
             final srcH = _vc!.value.size.height == 0 ? 1280.0 : _vc!.value.size.height;
-            final ar = _project!.aspect.ratio;
-            final cropSrcH = ar == null ? srcH : (srcH < srcW / ar ? srcH : srcW / ar);
-            final scale = h / cropSrcH; // WYSIWYG video→canvas px on the cropped frame
+            // video px -> canvas px, measured on the output frame the export
+            // renders (VideoGeometry.frameIn): the crop for Fill, the padded
+            // box for Fit
+            final frame = VideoGeometry.frameIn(srcW, srcH, _project!.aspect.ratio, _project!.videoFitContain);
+            final scale = h / frame.h;
             final geo = _geo();
             final look = VideoLook.byId(_project!.lookId);
             return ValueListenableBuilder<VideoPlayerValue>(
