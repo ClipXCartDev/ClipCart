@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.1",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.1.apk",
-  "update_notes": "Clips now show their title, logo and captions. Colour single words in a title.",
-  "min_version": "3.2.1",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.1-arm32.apk"
+  "latest_version": "3.2.2",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.2.apk",
+  "update_notes": "Captions sized like other editors, full-width player, and Select all for subtitles.",
+  "min_version": "3.2.2",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.2-arm32.apk"
 }
