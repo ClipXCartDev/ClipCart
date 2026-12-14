@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.2",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.2.apk",
-  "update_notes": "Captions sized like other editors, full-width player, and Select all for subtitles.",
-  "min_version": "3.2.2",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.2-arm32.apk"
+  "latest_version": "3.2.3",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.3.apk",
+  "update_notes": "Style captions together, scroll the timeline, move captions between lines, pixel placement and Fit video positioning.",
+  "min_version": "3.2.3",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.3-arm32.apk"
 }
