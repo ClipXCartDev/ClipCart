@@ -144,3 +144,27 @@ def test_a_very_long_file_is_capped_rather_than_making_an_unusable_timeline():
         for i in range(1, MAX_CAPTIONS + 50)
     )
     assert len(parse(big)) <= MAX_CAPTIONS
+
+
+def test_a_blank_line_holding_spaces_still_separates_cues():
+    # the client's file: the cue after a "blank" line with a space in it was
+    # swallowed by the one before, number, timing and all
+    text = ("1\r\n00:00:00,480 --> 00:00:04,560\r\nCan you believe my wife\r\nactually made up a holiday\r\n \r\n"
+            "2\r\n00:00:04,900 --> 00:00:09,120\r\nYou got off easy.\r\n")
+    caps = parse(text)
+    assert [(c["s"], c["e"], c["t"]) for c in caps] == [
+        (0.48, 4.56, "Can you believe my wife actually made up a holiday"),
+        (4.9, 9.12, "You got off easy."),
+    ]
+
+
+def test_cues_with_no_blank_line_between_them_stay_apart():
+    text = ("1\n00:00:01,000 --> 00:00:02,000\nFirst\n"
+            "2\n00:00:02,500 --> 00:00:03,000\nSecond\n")
+    caps = parse(text)
+    assert [(c["s"], c["t"]) for c in caps] == [(1.0, "First"), (2.5, "Second")]
+
+
+def test_milliseconds_are_kept():
+    caps = parse("1\n00:00:41,600 --> 00:00:43,305\nThird\n")
+    assert (caps[0]["s"], caps[0]["e"]) == (41.6, 43.305)

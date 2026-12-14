@@ -94,22 +94,41 @@ def parse(text: str, *, duration: float | None = None) -> list[dict]:
     # BOM, and CRLF from Windows writers
     text = text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
 
-    out: list[dict] = []
-    for block in re.split(r"\n{2,}", text):
-        lines = [l for l in block.split("\n") if l.strip()]
-        if not lines:
+    # Read line by line rather than splitting on blank lines. Writers differ:
+    # some put spaces on the "blank" line between cues, some leave no blank
+    # line at all, and splitting on two newlines then glued neighbouring cues
+    # together - the next cue's number and timing ended up inside the first
+    # one's words, and its own timing was lost.
+    cues: list[tuple[float, float, list[str]]] = []
+    current: tuple[float, float, list[str]] | None = None
+    closed = False  # a blank line ends a cue's words
+    for raw in text.split("\n"):
+        line = raw.strip()
+        matches = list(_TS.finditer(line)) if _ARROW.search(line) else []
+        if len(matches) >= 2:
+            if current is not None:
+                words = current[2]
+                # without a blank line, the next cue's number is the last line
+                if words and words[-1].isdigit():
+                    words.pop()
+                cues.append(current)
+            current = (_seconds(matches[0]), _seconds(matches[1]), [])
+            closed = False
             continue
-        # The cue-id line is optional and not always a number in VTT.
-        timing_at = next((i for i, l in enumerate(lines) if _ARROW.search(l)), None)
-        if timing_at is None:
-            continue  # a WEBVTT header, a NOTE block, or junk between cues
-        stamps = _TS.findall(lines[timing_at])
-        if len(stamps) < 2:
+        if current is None:
+            continue  # a WEBVTT header or a note before the first cue
+        if not line:
+            if current[2]:
+                closed = True
             continue
-        matches = list(_TS.finditer(lines[timing_at]))
-        start, end = _seconds(matches[0]), _seconds(matches[1])
+        if not closed:
+            current[2].append(line)
+    if current is not None:
+        cues.append(current)
 
-        body = " ".join(lines[timing_at + 1:]).strip()
+    out: list[dict] = []
+    for start, end, words in cues:
+        body = " ".join(words).strip()
         body = _TAGS.sub("", body)
         body = re.sub(r"\s+", " ", body).strip()
         if not body:
