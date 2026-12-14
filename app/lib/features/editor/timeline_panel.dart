@@ -502,16 +502,27 @@ class _TimelinePanelState extends State<TimelinePanel> {
         return SizedBox(
           height: totalH,
           child: Stack(clipBehavior: Clip.none, children: [
-            // seeking anywhere that is not a block
+            // A tap anywhere that is not a block puts the playhead there. A
+            // swipe scrolls the timeline: dragging here used to scrub, and
+            // with the blocks and the trim taking the rest, a swipe could
+            // never scroll at all (client, 2026-12-12). Scrubbing is on the
+            // ruler, where the times are.
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTapDown: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
-                onHorizontalDragUpdate: (d) =>
-                    widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
               ),
             ),
-            Positioned(left: 0, right: 0, top: 0, height: _rulerH, child: _ruler()),
+            Positioned(
+              left: 0, right: 0, top: 0, height: _rulerH,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
+                onHorizontalDragUpdate: (d) =>
+                    widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
+                child: _ruler(),
+              ),
+            ),
             Positioned(left: _pad, top: _rulerH + _gap, height: _videoH,
                 width: _scale.contentWidth(widget.duration),
                 // the strip is a picture, not a control: let the tap reach the
@@ -810,7 +821,9 @@ class _TimelinePanelState extends State<TimelinePanel> {
                 setState(() => _snapGuide = guide);
                 widget.onMove!(it.ref, start.clamp(0.0, math.max(0.0, widget.duration - span)));
               },
-        onHorizontalDragEnd: (_) => setState(() {
+        // null too when the block is not draggable: any drag callback at all
+        // makes Flutter claim the swipe, and the timeline would not scroll
+        onHorizontalDragEnd: (!selected || it.locked || !it.movable || widget.onMove == null) ? null : (_) => setState(() {
           _rawDrag = null;
           _snapGuide = null;
           _snapBuzzed = false;
