@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.3",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.3.apk",
-  "update_notes": "Style captions together, scroll the timeline, move captions between lines, pixel placement and Fit video positioning.",
-  "min_version": "3.2.3",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.3-arm32.apk"
+  "latest_version": "3.2.4",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.4.apk",
+  "update_notes": "The logo is your page name as text.",
+  "min_version": "3.2.4",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.4-arm32.apk"
 }
