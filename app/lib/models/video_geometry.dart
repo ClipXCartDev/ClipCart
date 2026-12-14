@@ -97,9 +97,10 @@ class VideoGeometry {
     required double dy,
     required bool fitContain,
     required int bgColor,
+    double? sourceAspect,
   }) {
     final s = scale.clamp(kMinVideoScale, kMaxVideoScale).toDouble();
-    final lim = panLimitFor(s);
+    final lim = panLimits(scale: s, aspect: aspectRatio, fit: fitContain, sourceAspect: sourceAspect);
     final cropped = aspectRatio != null;
 
     final VideoFitMode mode;
@@ -118,8 +119,8 @@ class VideoGeometry {
     return VideoGeometry._(
       aspectRatio: aspectRatio,
       scale: s,
-      panX: dx.clamp(-lim, lim).toDouble(),
-      panY: dy.clamp(-lim, lim).toDouble(),
+      panX: dx.clamp(-lim.x, lim.x).toDouble(),
+      panY: dy.clamp(-lim.y, lim.y).toDouble(),
       contain: fitContain,
       bgColor: bgColor,
       mode: mode,
@@ -139,6 +140,26 @@ class VideoGeometry {
     if (aspect == null || aspect <= 0) return (w: w, h: h);
     final fh = fit ? math.max(h, w / aspect) : math.min(h, w / aspect);
     return (w: fh * aspect, h: fh);
+  }
+
+  /// How far the picture may move each way, as a share of the frame.
+  ///
+  /// A Fit at full size used to be stuck where it was, because the only
+  /// travel allowed was what a zoom crops away or a shrink leaves empty. But
+  /// a Fit leaves bands of its own: a landscape clip in 9:16 can move up and
+  /// down the whole height of them, which is how a title band above the
+  /// picture is made (client, 2026-12-12). [sourceAspect] is the clip's own
+  /// width over height; without it, the old rule.
+  static ({double x, double y}) panLimits(
+      {required double scale, double? aspect, bool fit = false, double? sourceAspect}) {
+    final s = scale.clamp(kMinVideoScale, kMaxVideoScale).toDouble();
+    if (fit && aspect != null && aspect > 0 && sourceAspect != null && sourceAspect > 0 && s <= 1.0) {
+      final w0 = sourceAspect > aspect ? 1.0 : sourceAspect / aspect;
+      final h0 = sourceAspect > aspect ? aspect / sourceAspect : 1.0;
+      return (x: math.max(0.0, (1 - s * w0) / 2), y: math.max(0.0, (1 - s * h0) / 2));
+    }
+    final l = panLimitFor(s);
+    return (x: l, y: l);
   }
 
   /// How far the picture can travel before it pulls away from the frame edge.
@@ -241,12 +262,18 @@ class VideoGeometry {
         // video and trimming back is indistinguishable from scaling the video
         // alone. Pan is a fraction of the FULL output box - matching the
         // preview's translate - not of the empty slack, which would under-pan.
-        if (vz < 1.0) {
-          return "$box,scale=iw*${_n(vz)}:ih*${_n(vz)}"
-              ",pad=w=iw/${_n(vz)}:h=ih/${_n(vz)}"
-              ":x='(ow-iw)/2+ow*$px':y='(oh-ih)/2+oh*$py':color=$bg";
+        if (vz < 1.0 || (vz == 1.0 && (panX != 0 || panY != 0))) {
+          // The picture, at its size, padded out to the box wherever it has
+          // been moved to - into the bands as well as within a shrink. The
+          // box is reckoned from the picture's size before the zoom.
+          final w0 = vz == 1.0 ? 'iw' : 'iw/${_n(vz)}';
+          final h0 = vz == 1.0 ? 'ih' : 'ih/${_n(vz)}';
+          final zoom = vz == 1.0 ? '' : 'scale=iw*${_n(vz)}:ih*${_n(vz)},';
+          return "${zoom}pad=w='max($w0\\,$h0*${_n(ar)})':h='max($w0\\,$h0*${_n(ar)})/${_n(ar)}'"
+              ":x='clip((ow-iw)/2+ow*$px\\,0\\,ow-iw)':y='clip((oh-ih)/2+oh*$py\\,0\\,oh-ih)'"
+              ":color=$bg,setsar=1";
         }
-        if (vz > 1.0 || panX != 0 || panY != 0) {
+        if (vz > 1.0) {
           return "$box,scale=iw*${_n(vz)}:ih*${_n(vz)}"
               ",crop=iw/${_n(vz)}:ih/${_n(vz)}"
               ":'(iw-ow)/2-ow*$px':'(ih-oh)/2-oh*$py'";

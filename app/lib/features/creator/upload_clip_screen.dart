@@ -166,7 +166,18 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
         // replacing it: a creator who styled a handle and a CTA first should
         // not lose them by importing their subtitles second.
         final existing = [...((_overlays?['subs'] as List?) ?? const [])];
-        _overlays = {...?_overlays, 'subs': [...existing, ...caps]};
+        // the server sends sizes as 720p-preview pixels; the layer set is in
+        // frame units
+        final inFrameUnits = [
+          for (final c in caps)
+              {
+                ...c,
+                'fs': ((c['fs'] as num?)?.toDouble() ?? 44) * kLegacyPresetToRef,
+                'sw': ((c['sw'] as num?)?.toDouble() ?? 0) * kLegacyPresetToRef,
+                'ls': ((c['ls'] as num?)?.toDouble() ?? 0) * kLegacyPresetToRef,
+              },
+        ];
+        _overlays = {...?_overlays, 'tu': 1, 'subs': [...existing, ...inFrameUnits]};
         _srtCount = caps.length;
         _srtName = res!.files.single.name;
       });
@@ -267,13 +278,13 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
 
     // the same looks the editor's Title and Logo give a new layer
     put('title', _headline.text.trim(), () => SubtitleSegment(
-        text: _headline.text.trim(), start: 0, end: end, fontSize: 52, dx: 0.5, dy: 0.12,
+        text: _headline.text.trim(), start: 0, end: end, fontSize: 78, dx: 0.5, dy: 0.12,
         bold: true, z: z++, kind: 'title'));
     put('handle', _logoText.text.trim(), () => SubtitleSegment(
-        text: _logoText.text.trim(), start: 0, end: end, fontSize: 30, dx: 0.82, dy: 0.20,
+        text: _logoText.text.trim(), start: 0, end: end, fontSize: 44, dx: 0.82, dy: 0.20,
         bold: true, shadow: true, shadowOpacity: 0.8, z: z++, kind: 'handle'));
     if (subs.isEmpty && _overlays == null) return;
-    _overlays = {...?_overlays, 'subs': subs};
+    _overlays = {...?_overlays, 'tu': 1, 'subs': subs};
   }
 
   /// Opens the editor in AUTHOR mode on the file just picked. What comes back

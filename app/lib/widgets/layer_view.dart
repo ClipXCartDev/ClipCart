@@ -13,6 +13,43 @@ class TextBoxMetrics {
   static double radius(double size) => size * 0.18;
 }
 
+/// The font a text layer is set in at [scale] screen pixels per size unit,
+/// without the shadows (which do not change its size). Shared by the box
+/// that draws it and the measurement that places it.
+TextStyle layerTextStyle(SubtitleSegment s, double scale) => TextStyle(
+      fontFamily: s.fontFamily,
+      color: s.uiColor,
+      fontSize: math.max(0.5, s.effectiveSize * scale),
+      fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,
+      fontStyle: s.italic ? FontStyle.italic : FontStyle.normal,
+      letterSpacing: s.letterSpacing * scale,
+      height: s.lineHeight,
+    );
+
+TextAlign _align(TextAlignH a) => switch (a) {
+      TextAlignH.left => TextAlign.left,
+      TextAlignH.right => TextAlign.right,
+      TextAlignH.center => TextAlign.center,
+    };
+
+/// How big a text layer's box is, unrotated, at [scale] on a frame
+/// [frameWidth] wide: what [LayerTextBox] lays out to. Used to place a layer
+/// by its corner, the way screen coordinates do.
+Size layerBoxSize(SubtitleSegment s, {required double scale, required double frameWidth}) {
+  final size = math.max(0.5, s.effectiveSize * scale);
+  final px = TextBoxMetrics.padX(s, size), py = TextBoxMetrics.padY(s, size);
+  final maxW = frameWidth * kTextMaxWidthFrac;
+  final tp = TextPainter(
+    text: s.richSpan(layerTextStyle(s, scale)),
+    textAlign: _align(s.align),
+    textDirection: TextDirection.ltr,
+    textScaler: TextScaler.noScaling,
+  )..layout(maxWidth: math.max(0, maxW - px * 2));
+  final box = Size(math.min(maxW, tp.width + px * 2), tp.height + py * 2);
+  tp.dispose();
+  return box;
+}
+
 /// A text layer as it looks on the clip: its words, colours, outline,
 /// shadow and box. The editor draws this with handles round it; the player
 /// draws it as it is.
@@ -56,16 +93,9 @@ class LayerTextBox extends StatelessWidget {
     // as the file it exported to - the client's own @clipscart at 40%.
     final size = math.max(0.5, s.effectiveSize * scale);
     final radius = BorderRadius.circular(TextBoxMetrics.radius(size));
-    final style = TextStyle(
-      fontFamily: s.fontFamily,
-      color: s.uiColor,
-      fontSize: size,
-      fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,
-      fontStyle: s.italic ? FontStyle.italic : FontStyle.normal,
-      letterSpacing: s.letterSpacing * scale,
-      height: s.lineHeight,
-      // the same shadow the export burns, so the preview is the export even
-      // alongside an outline
+    // the same shadow the export burns, so the preview is the export even
+    // alongside an outline
+    final style = layerTextStyle(s, scale).copyWith(
       shadows: s.strokeWidth > 0
           ? [
               if (s.shadow) _paramShadow(s),
@@ -85,11 +115,7 @@ class LayerTextBox extends StatelessWidget {
           outline == null ? null : BoxDecoration(border: Border.all(color: outline!, width: 1.5), borderRadius: radius),
       child: Text.rich(
         s.richSpan(style),
-        textAlign: switch (s.align) {
-          TextAlignH.left => TextAlign.left,
-          TextAlignH.right => TextAlign.right,
-          TextAlignH.center => TextAlign.center,
-        },
+        textAlign: _align(s.align),
         // the phone's text-size setting must not make the preview disagree
         // with the file
         textScaler: TextScaler.noScaling,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'video_geometry.dart';
+
 enum TextAlignH { left, center, right }
 
 /// One-tap "caption look" motion presets applied to a text/sticker overlay.
@@ -83,6 +85,20 @@ double keepInside(double center, double extent, double frame) {
   return center.clamp(half, frame - half).toDouble();
 }
 
+/// The frame height text sizes are given against.
+///
+/// A size is the pixel height it would have on a frame this tall, so on any
+/// frame: pixels = size x scale, scale = frame height / [kRefFrameHeight] -
+/// the client's own formula. Sizes used to be pixels of whatever file was
+/// being edited, which made the same number a different size on every clip
+/// and between the editor, the player and the export.
+const double kRefFrameHeight = 1920;
+
+/// Sizes written before [kRefFrameHeight], read as pixels of a vertical 720p
+/// preview (1280 tall): what the built-in and admin caption presets were set
+/// against.
+const double kLegacyPresetToRef = kRefFrameHeight / 1280;
+
 /// How wide a caption may run before it wraps, as a share of the frame.
 /// The editor wraps at this width and the export lays the text out to it.
 const double kTextMaxWidthFrac = 0.92;
@@ -97,7 +113,7 @@ class SubtitleSegment {
     this.fontFamily,
     this.fontFilePath,
     this.color = 0xFFFFFFFF,
-    this.fontSize = 44,
+    this.fontSize = 64,
     this.dx = 0.5,
     this.dy = 0.82,
     this.scale = 1.0,
@@ -157,7 +173,7 @@ class SubtitleSegment {
   String? fontFamily;
   String? fontFilePath;
   int color; // ARGB
-  double fontSize; // base size in VIDEO pixels (before scale)
+  double fontSize; // base size against a kRefFrameHeight-tall frame (before scale)
   double dx; // 0..1 center X on canvas
   double dy; // 0..1 center Y on canvas
   double scale; // user pinch scale multiplier
@@ -213,6 +229,47 @@ class SubtitleSegment {
         opacity: opacity, locked: locked, kind: kind, line: line,
         runs: [...runs],
       );
+
+  /// The keys of [toJson] that make up how a caption looks and where it sits:
+  /// everything but its words, its timing, its kind and its place in the stack.
+  static const styleKeys = [
+    'ff', 'fp', 'c', 'fs', 'dx', 'dy', 'sc', 'rot', 'sw', 'scol', 'bg', 'bgc', 'al',
+    'fi', 'fo', 'an', 'ls', 'lh', 'bo', 'it', 'sh', 'shc', 'sho', 'shb', 'shd', 'sha', 'op', 'ln',
+  ];
+
+  /// Take on [changed] (keys from [styleKeys]) and keep everything else.
+  void adoptStyle(Map<String, dynamic> changed) {
+    if (changed.isEmpty) return;
+    final t = SubtitleSegment.fromJson({...toJson(), ...changed});
+    fontFamily = t.fontFamily;
+    fontFilePath = t.fontFilePath;
+    color = t.color;
+    fontSize = t.fontSize;
+    dx = t.dx;
+    dy = t.dy;
+    scale = t.scale;
+    rotation = t.rotation;
+    strokeWidth = t.strokeWidth;
+    strokeColor = t.strokeColor;
+    bgEnabled = t.bgEnabled;
+    bgColor = t.bgColor;
+    align = t.align;
+    fadeIn = t.fadeIn;
+    fadeOut = t.fadeOut;
+    anim = t.anim;
+    letterSpacing = t.letterSpacing;
+    lineHeight = t.lineHeight;
+    bold = t.bold;
+    italic = t.italic;
+    shadow = t.shadow;
+    shadowColor = t.shadowColor;
+    shadowOpacity = t.shadowOpacity;
+    shadowBlur = t.shadowBlur;
+    shadowDistance = t.shadowDistance;
+    shadowAngle = t.shadowAngle;
+    opacity = t.opacity;
+    line = t.line;
+  }
 
   /// Change the words, carrying any coloured words along with them.
   ///
@@ -589,6 +646,7 @@ class EditorProject {
     this.lookId = 'none',
     this.resolution = ExportResolution.p1080,
     this.fps = 30,
+    this.textUnits = 1,
   })  : subtitles = subtitles ?? [],
         stickers = stickers ?? [];
 
@@ -627,6 +685,31 @@ class EditorProject {
   ExportResolution resolution; // output resolution target
   int fps; // 30 or 60
 
+  /// 1: text sizes are against a [kRefFrameHeight]-tall frame. 0: pixels of
+  /// the file they were set on (everything saved before), which
+  /// [ensureFrameUnits] converts once the video is known.
+  int textUnits;
+
+  /// Bring sizes saved as pixels over to frame units, keeping how they look.
+  ///
+  /// [videoW]x[videoH] is the file being edited now. The old pixels were of
+  /// the file the layers were set on, [setOnShort] its short edge; the
+  /// difference between the two is the same rescale the editor used to do.
+  void ensureFrameUnits(double videoW, double videoH, {double? setOnShort}) {
+    if (textUnits == 1) return;
+    final short = videoW < videoH ? videoW : videoH;
+    final from = setOnShort ?? authoredShort;
+    final k = from > 0 && short > 0 ? short / from : 1.0;
+    final frame = VideoGeometry.frameIn(videoW, videoH, aspect.ratio, videoFitContain);
+    final m = frame.h > 0 ? k * kRefFrameHeight / frame.h : 1.0;
+    for (final s in subtitles) {
+      s.fontSize *= m;
+      s.strokeWidth *= m;
+      s.letterSpacing *= m;
+    }
+    textUnits = 1;
+  }
+
   double get outStart => trimStart;
   double get outEnd => trimEnd ?? duration;
   double get outDuration => (outEnd - outStart).clamp(0.1, double.infinity);
@@ -647,6 +730,7 @@ class EditorProject {
         'videoFitContain': videoFitContain, 'videoBgColor': videoBgColor,
         'lookId': lookId,
         'resolution': resolution.shortEdge, 'fps': fps,
+        'tu': textUnits,
       };
 
   void restore(Map<String, dynamic> s) {
@@ -659,6 +743,8 @@ class EditorProject {
     lookId = (s['lookId'] as String?) ?? 'none';
     resolution = (s['resolution'] as int? ?? 1080) == 720 ? ExportResolution.p720 : ExportResolution.p1080;
     fps = (s['fps'] as int?) ?? 30;
+    // absent on anything saved before frame units: those are pixels
+    textUnits = (s['tu'] as int?) ?? 0;
     // Defensive parsing so a partial / malformed payload (e.g. a creator overlay
     // with one bad field) loads the valid subset instead of discarding everything.
     subtitles = <SubtitleSegment>[];

@@ -163,7 +163,7 @@ void main() {
     });
 
     test('zooming out still pads back to the frame', () {
-      expect(contain(0.6), contains('pad=w=iw/0.6'));
+      expect(contain(0.6), contains("pad=w='max(iw/0.6000"));
       expect(contain(0.6), isNot(contains('crop=')));
     });
 

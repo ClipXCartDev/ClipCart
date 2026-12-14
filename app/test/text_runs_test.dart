@@ -188,4 +188,68 @@ void main() {
       expect(f.height, closeTo(1280, 0.1));
     });
   });
+
+  group('font size in frame units (client: pixels = size x frame height / ref height)', () {
+    test('a size is the same share of any frame', () {
+      // 64 units on a 1920 frame is 64 px; on a 1280 frame it is 42.7 px
+      expect(64 * 1920 / kRefFrameHeight, 64);
+      expect(64 * 1280 / kRefFrameHeight, closeTo(42.67, 0.01));
+    });
+
+    test('an old clip keeps its look when read into frame units', () {
+      // set on a 1080-short file as 44 px; opened on a 720x1280 preview
+      final p = EditorProject(baseClipPath: '', defaultFontPath: '', authoredShort: 720)
+        ..restore({'subs': [{'t': 'hi', 's': 0.0, 'e': 3.0, 'c': white, 'fs': 44.0, 'dx': 0.5, 'dy': 0.5, 'sw': 3.0}]});
+      expect(p.textUnits, 0);
+      p.ensureFrameUnits(720, 1280, setOnShort: 1080);
+      // 44 px of a 1080 file = 29.3 px of this 720 file = 29.3/1280 of the frame
+      expect(p.subtitles.single.fontSize, closeTo(44 * (720 / 1080) * 1920 / 1280, 0.01));
+      expect(p.subtitles.single.strokeWidth, closeTo(3 * (720 / 1080) * 1920 / 1280, 0.01));
+      expect(p.textUnits, 1);
+      // and only once
+      p.ensureFrameUnits(720, 1280, setOnShort: 1080);
+      expect(p.subtitles.single.fontSize, closeTo(44 * (720 / 1080) * 1920 / 1280, 0.01));
+    });
+
+    test('a project saved in frame units says so and is left alone', () {
+      final p = EditorProject(baseClipPath: '', defaultFontPath: '');
+      expect(p.snapshot()['tu'], 1);
+      final q = EditorProject(baseClipPath: '', defaultFontPath: '')..restore(p.snapshot());
+      expect(q.textUnits, 1);
+    });
+  });
+
+  group('styling several captions together', () {
+    test('a change on the lead lands on the others, and nothing else does', () {
+      final other = SubtitleSegment(text: 'other', start: 5, end: 6, fontSize: 64, color: 0xFFFF0000);
+      other.adoptStyle({'sc': 0.5, 'ln': 2});
+      expect(other.scale, 0.5);
+      expect(other.line, 2);
+      // its own words, timing and colour stay
+      expect((other.text, other.start, other.color), ('other', 5.0, 0xFFFF0000));
+    });
+  });
+
+  group('moving a Fit video', () {
+    test('a landscape clip in 9:16 Fit can travel up and down its bands at full size', () {
+      final l = VideoGeometry.panLimits(scale: 1.0, aspect: 9 / 16, fit: true, sourceAspect: 16 / 9);
+      expect(l.x, 0);
+      // the picture fills 9/16 / 16/9 = 0.316 of the height: 0.342 each way
+      expect(l.y, closeTo((1 - (9 / 16) / (16 / 9)) / 2, 1e-9));
+    });
+
+    test('the export pads the picture into the box where it was moved to', () {
+      final g = VideoGeometry.resolve(aspectRatio: 9 / 16, scale: 1, dx: 0, dy: 0.2, fitContain: true,
+          bgColor: 0xFF000000, sourceAspect: 16 / 9);
+      expect(g.panY, 0.2);
+      final chain = g.filterChain();
+      expect(chain, contains("y='clip((oh-ih)/2+oh*0.2000"));
+      expect(chain, isNot(contains('crop=')));
+    });
+
+    test('without the source shape the old limit holds', () {
+      final g = VideoGeometry.resolve(aspectRatio: 9 / 16, scale: 1, dx: 0, dy: 0.2, fitContain: true, bgColor: 0xFF000000);
+      expect(g.panY, 0);
+    });
+  });
 }

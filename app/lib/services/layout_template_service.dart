@@ -13,17 +13,24 @@ import 'package:path_provider/path_provider.dart';
 /// fractions so they hold on any aspect ratio, and font files already live in
 /// a stable app-support path (same as any saved draft), so nothing dangles.
 class LayoutTemplate {
-  LayoutTemplate(this.name, this.subtitles, {DateTime? savedAt}) : savedAt = savedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+  LayoutTemplate(this.name, this.subtitles, {DateTime? savedAt, this.refUnits = false})
+      : savedAt = savedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
   final String name;
+
+  /// Text sizes in frame units. Templates saved before them hold pixels of
+  /// the 720p preview they were made on.
+  final bool refUnits;
   final List<Map<String, dynamic>> subtitles; // raw SubtitleSegment.toJson() each
   final DateTime savedAt;
 
-  Map<String, dynamic> toJson() => {'name': name, 'subtitles': subtitles, 'savedAt': savedAt.toIso8601String()};
+  Map<String, dynamic> toJson() =>
+      {'name': name, 'subtitles': subtitles, 'savedAt': savedAt.toIso8601String(), if (refUnits) 'tu': 1};
 
   factory LayoutTemplate.fromJson(Map<String, dynamic> j) => LayoutTemplate(
         j['name'] as String,
         (j['subtitles'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
         savedAt: DateTime.tryParse(j['savedAt'] as String? ?? ''),
+        refUnits: j['tu'] == 1,
       );
 }
 
@@ -62,7 +69,7 @@ class LayoutTemplateService extends ChangeNotifier {
   /// Saves under `name`, replacing any existing template of the same name.
   Future<void> save(String name, List<Map<String, dynamic>> subtitles) async {
     templates.removeWhere((t) => t.name == name);
-    templates.insert(0, LayoutTemplate(name, subtitles, savedAt: DateTime.now()));
+    templates.insert(0, LayoutTemplate(name, subtitles, savedAt: DateTime.now(), refUnits: true));
     await _persist();
     notifyListeners();
   }

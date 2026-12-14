@@ -83,10 +83,13 @@ class DesignedClip extends StatelessWidget {
     final frame = design.frameFor(video);
     final fw = frame.width, fh = frame.height;
     final p = design.project;
-    // Text sizes are in the pixels of the frame the creator worked on; this
-    // is the preview file, usually smaller. The editor rescales the same way
-    // when a customer opens the clip.
-    final k = design.authoredShort > 0 ? math.min(vw, vh) / design.authoredShort : 1.0;
+    // Text sizes in frame units become pixels of this frame (size x frame
+    // height / kRefFrameHeight). Clips laid out before frame units hold
+    // pixels of the creator's file, rescaled to this preview as the editor
+    // rescales them.
+    final k = p.textUnits == 1
+        ? fh / kRefFrameHeight
+        : (design.authoredShort > 0 ? math.min(vw, vh) / design.authoredShort : 1.0);
     final geo = VideoGeometry.resolve(
       aspectRatio: p.aspect.ratio,
       scale: p.videoScale,
@@ -94,6 +97,7 @@ class DesignedClip extends StatelessWidget {
       dy: p.videoDy,
       fitContain: p.videoFitContain,
       bgColor: p.videoBgColor,
+      sourceAspect: vw / vh,
     );
     final look = VideoLook.byId(p.lookId);
     final picture = SizedBox(width: vw, height: vh, child: VideoPlayer(controller));

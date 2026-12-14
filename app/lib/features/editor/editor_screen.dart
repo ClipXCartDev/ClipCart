@@ -200,7 +200,14 @@ class _EditorScreenState extends State<EditorScreen> {
         dy: _project!.videoDy,
         fitContain: _project!.videoFitContain,
         bgColor: _project!.videoBgColor,
+        sourceAspect: _sourceAspect,
       );
+
+  /// The clip's own width over height, once it has loaded.
+  double? get _sourceAspect {
+    final v = _vc?.value;
+    return (v == null || v.aspectRatio <= 0) ? null : v.aspectRatio;
+  }
 
   /// Timeline kinds the user has collapsed. Open is the default: every layer
   /// gets its own lane, as a timeline is supposed to look, and a kind becomes a
@@ -208,7 +215,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// clip carrying a dozen captions.
   final Set<String> _closedTimelineKinds = <String>{};
 
-  double _videoPanLimit(double s) => VideoGeometry.panLimitFor(s);
+  /// How far the video may move each way at zoom [s]: into a Fit's bands as
+  /// well as across what a zoom crops or a shrink leaves.
+  ({double x, double y}) _videoPanLimits(double s) => VideoGeometry.panLimits(
+      scale: s, aspect: _project!.aspect.ratio, fit: _project!.videoFitContain, sourceAspect: _sourceAspect);
 
   @override
   void initState() {
@@ -260,6 +270,7 @@ class _EditorScreenState extends State<EditorScreen> {
           restored.defaultFontPath = _project!.defaultFontPath;
           restored.duration = _project!.duration;
           if (restored.authoredShort <= 0) restored.authoredShort = _project!.authoredShort;
+          _toFrameUnits(restored);
           // it is already on disk: say when, instead of a "Saving…" that never ends
           setState(() { _project = restored; _lastSaved = saved.updatedAt; });
         }
@@ -299,6 +310,7 @@ class _EditorScreenState extends State<EditorScreen> {
             restored.defaultFontPath = _project!.defaultFontPath;
             restored.duration = _project!.duration;
             if (restored.authoredShort <= 0) restored.authoredShort = _project!.authoredShort;
+            _toFrameUnits(restored);
             setState(() => _project = restored);
           } else {
             if (widget.clip!.overlays != null) {
@@ -447,20 +459,21 @@ class _EditorScreenState extends State<EditorScreen> {
     };
     try {
       p.restore(merged);
-      // Rescale px-based text values from the author's frame to this one: the
-      // author may have designed on a full-res file while the customer edits the
-      // 720p preview, and a raw fontSize would change apparent size between them.
+      // Clips laid out before frame units carry pixels of the file the
+      // creator worked on; read them over into frame units, which look the
+      // same on this preview and every other size.
       final authored = (data['authoredShort'] as num?)?.toDouble() ?? 0;
-      if (authored > 0 && p.authoredShort > 0 && (p.authoredShort - authored).abs() > 1) {
-        final k = p.authoredShort / authored;
-        for (final s in p.subtitles) {
-          s.fontSize *= k;
-          s.strokeWidth *= k;
-          s.letterSpacing *= k;
-        }
-      }
+      _toFrameUnits(p, setOnShort: authored > 0 ? authored : null);
       if (mounted) setState(() { _undo.clear(); _redo.clear(); });
     } catch (_) {/* malformed overlays — leave the canvas blank */}
+  }
+
+  /// Bring a project's text sizes over to frame units against the video
+  /// loaded now. Nothing to do for anything saved since.
+  void _toFrameUnits(EditorProject p, {double? setOnShort}) {
+    final sz = _vc?.value.size ?? Size.zero;
+    if (sz.width <= 0 || sz.height <= 0) return;
+    p.ensureFrameUnits(sz.width, sz.height, setOnShort: setOnShort);
   }
 
   bool _endHandled = false;
@@ -667,44 +680,49 @@ class _EditorScreenState extends State<EditorScreen> {
     _multiPick = false;
   }
 
-  /// Copy how it looks and where it sits from the selected caption to the rest
-  /// of the selection.
+  /// The selected caption's look as its companions last matched it.
+  Map<String, dynamic>? _leadLook;
+  Object? _leadLookOf;
+
+  /// Carry whatever just changed on the selected caption over to the rest of
+  /// the selection.
   ///
-  /// Deliberately not the words, the timing or the line: those are what make
-  /// each caption a different caption. Everything else is the shared look the
-  /// author came here to set once.
+  /// Only what changed, and from every control: the size slider, the font,
+  /// the colours, a drag, the line. Copying the whole look on the few paths
+  /// that remembered to ask left the size slider moving one caption - the
+  /// one selected first, which for a whole file sits at the end of the clip,
+  /// so "style these 29 together" looked as if it did nothing (client,
+  /// 2026-12-12). Called after every setState, so no control can forget.
   void _mirrorToMulti() {
     final lead = _selected;
-    if (_multi.isEmpty || lead is! SubtitleSegment) return;
-    for (final o in _multi) {
-      if (identical(o, lead)) continue;
-      o
-        ..fontFamily = lead.fontFamily
-        ..fontFilePath = lead.fontFilePath
-        ..fontSize = lead.fontSize
-        ..color = lead.color
-        ..bold = lead.bold
-        ..italic = lead.italic
-        ..align = lead.align
-        ..letterSpacing = lead.letterSpacing
-        ..lineHeight = lead.lineHeight
-        ..strokeWidth = lead.strokeWidth
-        ..strokeColor = lead.strokeColor
-        ..bgEnabled = lead.bgEnabled
-        ..bgColor = lead.bgColor
-        ..shadow = lead.shadow
-        ..shadowColor = lead.shadowColor
-        ..shadowOpacity = lead.shadowOpacity
-        ..shadowBlur = lead.shadowBlur
-        ..shadowDistance = lead.shadowDistance
-        ..shadowAngle = lead.shadowAngle
-        ..anim = lead.anim
-        ..opacity = lead.opacity
-        ..dx = lead.dx
-        ..dy = lead.dy
-        ..scale = lead.scale
-        ..rotation = lead.rotation;
+    if (_multi.isEmpty || lead is! SubtitleSegment) {
+      _leadLook = null;
+      _leadLookOf = null;
+      return;
     }
+    final now = lead.toJson();
+    final before = _leadLook;
+    _leadLook = now;
+    if (before == null || !identical(_leadLookOf, lead)) {
+      _leadLookOf = lead;
+      return;
+    }
+    final changed = <String, dynamic>{
+      for (final k in SubtitleSegment.styleKeys)
+        if (now[k] != before[k]) k: now[k],
+    };
+    if (changed.isEmpty) return;
+    for (final o in _multi) {
+      if (!identical(o, lead)) o.adoptStyle(changed);
+    }
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(() {
+      fn();
+      _mirrorToMulti();
+    });
   }
 
   void _addSubtitle() {
@@ -751,7 +769,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // theirs: small, no box, a shadow to keep it legible on any footage.
     final seg = SubtitleSegment(
       text: text ?? '@yourpage', start: 0, end: _duration <= 0 ? 3 : _duration,
-      fontSize: 30, dx: 0.82, dy: 0.20, bold: true, shadow: true, shadowOpacity: 0.8,
+      fontSize: 44, dx: 0.82, dy: 0.20, bold: true, shadow: true, shadowOpacity: 0.8,
       color: color ?? 0xFFFFFFFF, fontFamily: fontFamily, fontFilePath: fontFilePath, z: _topZ(),
       kind: 'handle',
     );
@@ -773,7 +791,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final s0 = dz <= 0 ? 0.0 : (dz - 2.5).clamp(0.0, dz);
     final seg = SubtitleSegment(
       text: 'Follow for more', start: s0, end: dz <= 0 ? 3 : dz,
-      fontSize: 40, dx: 0.5, dy: 0.5, bold: true,
+      fontSize: 60, dx: 0.5, dy: 0.5, bold: true,
       bgEnabled: true, bgColor: 0xFF0E9E6E, color: 0xFFFFFFFF,
       anim: OverlayAnim.popIn, z: _topZ(), kind: 'cta',
     );
@@ -788,7 +806,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // Full-width dark outro card with big centered text over the last ~2.5s.
     final card = SubtitleSegment(
       text: 'Thanks for watching', start: s0, end: dz,
-      fontSize: 52, dx: 0.5, dy: 0.5, bold: true,
+      fontSize: 78, dx: 0.5, dy: 0.5, bold: true,
       bgEnabled: true, bgColor: 0xE60B0A0C, color: 0xFFFFFFFF,
       anim: OverlayAnim.fade, fadeIn: 0.3, z: _topZ(), kind: 'outro',
     );
@@ -1806,6 +1824,12 @@ class _EditorScreenState extends State<EditorScreen> {
           continue;
         }
         final copy = src.copy();
+        if (!tpl.refUnits) {
+          copy
+            ..fontSize *= kLegacyPresetToRef
+            ..strokeWidth *= kLegacyPresetToRef
+            ..letterSpacing *= kLegacyPresetToRef;
+        }
         copy.start = copy.start.clamp(0.0, (dur - 0.5).clamp(0.0, dur));
         copy.end = copy.end.clamp(copy.start + 0.5, dur);
         copy.z = _topZ();
@@ -2681,7 +2705,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _snapshot();
     final dz = _duration;
     final seg = SubtitleSegment(
-        text: '', start: 0, end: dz <= 0 ? 3 : dz, fontSize: 52, dx: 0.5, dy: 0.12, bold: true, z: _topZ(),
+        text: '', start: 0, end: dz <= 0 ? 3 : dz, fontSize: 78, dx: 0.5, dy: 0.12, bold: true, z: _topZ(),
         kind: 'title');
     setState(() {
       _project!.subtitles.add(seg);
@@ -2937,10 +2961,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _mutate(VoidCallback fn) {
     _snapshot();
-    setState(() {
-      fn();
-      _mirrorToMulti();
-    });
+    setState(fn);
   }
 
   /// Export settings sheet — resolution + fps (client-requested "export at
@@ -3588,8 +3609,10 @@ class _EditorScreenState extends State<EditorScreen> {
             // video px -> canvas px, measured on the output frame the export
             // renders (VideoGeometry.frameIn): the crop for Fill, the padded
             // box for Fit
+            // screen px per text unit: the frame on screen stands for a
+            // kRefFrameHeight-tall one (pixels = size x frame height / ref)
             final frame = VideoGeometry.frameIn(srcW, srcH, _project!.aspect.ratio, _project!.videoFitContain);
-            final scale = h / frame.h;
+            final scale = _project!.textUnits == 1 ? h / kRefFrameHeight : h / frame.h;
             final geo = _geo();
             final look = VideoLook.byId(_project!.lookId);
             return ValueListenableBuilder<VideoPlayerValue>(
@@ -3636,9 +3659,15 @@ class _EditorScreenState extends State<EditorScreen> {
                         _project!.videoScale = ns;
                         // Pan range = croppable margin (zoomed in) OR the empty gap
                         // (scaled down) — either way clamp so it can't fly off-frame.
-                        final lim = _videoPanLimit(ns);
-                        _project!.videoDx = (_gDx + d.focalPointDelta.dx / w).clamp(-lim, lim);
-                        _project!.videoDy = (_gDy + d.focalPointDelta.dy / h).clamp(-lim, lim);
+                        // focalPointDelta is since the last update, so the
+                        // pan has to be added up: added to the starting
+                        // position instead, it never got further than one
+                        // frame's movement and the video would not move
+                        final lim = _videoPanLimits(ns);
+                        _gDx = (_gDx + d.focalPointDelta.dx / w).clamp(-lim.x, lim.x).toDouble();
+                        _gDy = (_gDy + d.focalPointDelta.dy / h).clamp(-lim.y, lim.y).toDouble();
+                        _project!.videoDx = _gDx;
+                        _project!.videoDy = _gDy;
                         _hint = 'Video ${(ns * 100).round()}%';
                       }) : null,
                       onScaleEnd: _selected == null ? (_) => setState(() { _gestureSnapped = false; _hint = null; }) : null,
@@ -4160,6 +4189,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 locked: _layerLocked(it),
                 hidden: _layerHidden(it),
                 line: _layerLine(it),
+                lined: it is SubtitleSegment,
                 // the logo has no window of its own: it is the whole clip
                 movable: it != 'logo',
                 resizable: it != 'logo',
@@ -4230,6 +4260,21 @@ class _EditorScreenState extends State<EditorScreen> {
         if (start != st) _resizeLayerStart(ref, start - st, dur);
         if (end != en) _resizeLayerEnd(ref, end - en, dur);
       }),
+      // dragged up or down: onto the line above or below, a new one past the
+      // last, never above the first
+      onLine: (ref, delta) {
+        if (ref is! SubtitleSegment) return;
+        var top = 0;
+        for (final x in _project!.subtitles) {
+          if (x.kind == ref.kind && !identical(x, ref) && x.line > top) top = x.line;
+        }
+        final n = (ref.line + delta).clamp(0, top + 1);
+        if (n == ref.line) return;
+        setState(() {
+          ref.line = n;
+          _nextLine = n;
+        });
+      },
     );
   }
 
@@ -4817,17 +4862,45 @@ class _EditorScreenState extends State<EditorScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _lineRow(s, mut, tile, line, brand),
       const SizedBox(height: 12),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: _NumFieldLight(label: 'X %', value: s.dx * 100, min: 0, max: 100, onChanged: (v) => _mutate(() => s.dx = (v / 100).clamp(0.0, 1.0)))),
-        const SizedBox(width: 8),
-        Expanded(child: _NumFieldLight(label: 'Y %', value: s.dy * 100, min: 0, max: 100, onChanged: (v) => _mutate(() => s.dy = (v / 100).clamp(0.0, 1.0)))),
-      ]),
+      // Screen coordinates on the frame the sizes are named for: 0, 0 is the
+      // top left, x runs right and y down, and the numbers are where the
+      // layer's top-left corner sits (client, 2026-12-12).
+      Builder(builder: (_) {
+        final (fw, fh, box) = _frameAndBox(s);
+        final bw = box.width, bh = box.height;
+        final x = keepInside(s.dx * fw, bw, fw) - bw / 2;
+        final y = keepInside(s.dy * fh, bh, fh) - bh / 2;
+        final maxX = math.max(0.0, fw - bw), maxY = math.max(0.0, fh - bh);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: _NumFieldLight(label: 'X px', value: x, min: 0, max: maxX,
+                onChanged: (v) => _mutate(() => s.dx = ((v.clamp(0.0, maxX) + bw / 2) / fw).clamp(0.0, 1.0)))),
+            const SizedBox(width: 8),
+            Expanded(child: _NumFieldLight(label: 'Y px', value: y, min: 0, max: maxY,
+                onChanged: (v) => _mutate(() => s.dy = ((v.clamp(0.0, maxY) + bh / 2) / fh).clamp(0.0, 1.0)))),
+          ]),
+          const SizedBox(height: 4),
+          Text('On a ${fw.round()} x ${fh.round()} frame. 0, 0 is the top left corner.',
+              style: TextStyle(fontSize: 11, color: mut)),
+        ]);
+      }),
       const SizedBox(height: 12),
       _lightSlider('Scale', s.scale, 0.4, 4.0, (v) => setState(() { snap(); s.scale = v; }), display: '${(s.scale * 100).round()}%'),
       const SizedBox(height: 8),
       const Text('Position and scale only. Colour, shadow, stroke, motion & fine typography live in the Styling tab.',
           style: TextStyle(fontSize: 11, color: EdColors.inkFaint, height: 1.3)),
     ]);
+  }
+
+  /// The frame in size units (kRefFrameHeight tall, this clip's shape wide)
+  /// and [s]'s box on it.
+  (double, double, Size) _frameAndBox(SubtitleSegment s) {
+    final v = _vc?.value;
+    final nativeAr = (v == null || v.aspectRatio == 0) ? 9 / 16 : v.aspectRatio;
+    final ar = _project!.aspect.ratio ?? nativeAr;
+    const fh = kRefFrameHeight;
+    final fw = fh * ar;
+    return (fw, fh, layerBoxSize(s, scale: 1, frameWidth: fw));
   }
 
   /// Which timeline line this caption sits on.
@@ -5079,7 +5152,7 @@ class _EditorScreenState extends State<EditorScreen> {
       backgroundColor: EdColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
-        final lim = _videoPanLimit(p.videoScale);
+        final lims = _videoPanLimits(p.videoScale);
         final changed = p.videoScale != 1.0 || p.videoDx != 0 || p.videoDy != 0 || p.videoFitContain || p.lookId != 'none';
         return SafeArea(
           child: SingleChildScrollView(
@@ -5100,29 +5173,29 @@ class _EditorScreenState extends State<EditorScreen> {
                   snap();
                   setSheet(() {
                     p.videoScale = v;
-                    final l = _videoPanLimit(v);
-                    p.videoDx = p.videoDx.clamp(-l, l);
-                    p.videoDy = p.videoDy.clamp(-l, l);
+                    final l = _videoPanLimits(v);
+                    p.videoDx = p.videoDx.clamp(-l.x, l.x);
+                    p.videoDy = p.videoDy.clamp(-l.y, l.y);
                     setState(() {});
                   });
                 }),
-                posSlider('Position X', p.videoDx, lim, (v) { snap(); setSheet(() { p.videoDx = v; setState(() {}); }); }),
-                posSlider('Position Y', p.videoDy, lim, (v) { snap(); setSheet(() { p.videoDy = v; setState(() {}); }); }),
-                if (lim > 0.0001) ...[
+                posSlider('Position X', p.videoDx, lims.x, (v) { snap(); setSheet(() { p.videoDx = v; setState(() {}); }); }),
+                posSlider('Position Y', p.videoDy, lims.y, (v) { snap(); setSheet(() { p.videoDy = v; setState(() {}); }); }),
+                if (lims.x > 0.0001 || lims.y > 0.0001) ...[
                   const SizedBox(height: 8),
                   // Typed as well as dragged: a slider cannot hit a round number,
                   // and lining two clips up by eye is not a thing anyone enjoys.
                   Row(children: [
                     Expanded(child: _NumField(
-                      label: 'X %', value: p.videoDx * 100, min: -lim * 100, max: lim * 100,
-                      onChanged: (v) { snap(); setSheet(() { p.videoDx = (v / 100).clamp(-lim, lim); setState(() {}); }); })),
+                      label: 'X %', value: p.videoDx * 100, min: -lims.x * 100, max: lims.x * 100,
+                      onChanged: (v) { snap(); setSheet(() { p.videoDx = (v / 100).clamp(-lims.x, lims.x); setState(() {}); }); })),
                     const SizedBox(width: 10),
                     Expanded(child: _NumField(
-                      label: 'Y %', value: p.videoDy * 100, min: -lim * 100, max: lim * 100,
-                      onChanged: (v) { snap(); setSheet(() { p.videoDy = (v / 100).clamp(-lim, lim); setState(() {}); }); })),
+                      label: 'Y %', value: p.videoDy * 100, min: -lims.y * 100, max: lims.y * 100,
+                      onChanged: (v) { snap(); setSheet(() { p.videoDy = (v / 100).clamp(-lims.y, lims.y); setState(() {}); }); })),
                   ]),
                 ],
-                if (lim <= 0.0001)
+                if (lims.x <= 0.0001 && lims.y <= 0.0001)
                   const Padding(padding: EdgeInsets.only(top: 2), child: Text('Zoom in or scale down to reposition.', style: TextStyle(color: EdColors.inkFaint, fontSize: 11, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]))),
                 const SizedBox(height: 14),
                 // Fit vs Fill + the background fill shown behind a scaled-down / letterboxed video.

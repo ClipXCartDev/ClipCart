@@ -38,6 +38,7 @@ class CaptionPreset {
     this.fadeIn = 0,
     this.fadeOut = 0,
     this.custom = false,
+    this.refUnits = false,
   });
 
   final String name;
@@ -72,19 +73,23 @@ class CaptionPreset {
   /// configured. Only these can be renamed or deleted from the app.
   final bool custom;
 
+  /// Sizes against a [kRefFrameHeight] frame. Off for the built-in and admin
+  /// presets, set as pixels of a 720p preview ([kLegacyPresetToRef]).
+  final bool refUnits;
+
   /// Everything this preset decides, written onto [s].
   void applyTo(SubtitleSegment s, {String? fontPath}) {
     s
       ..fontFamily = font
       ..fontFilePath = fontPath
-      ..fontSize = fontSize
+      ..fontSize = fontSize * (refUnits ? 1 : kLegacyPresetToRef)
       ..color = color
       ..bold = bold
       ..italic = italic
       ..align = align
-      ..letterSpacing = letterSpacing
+      ..letterSpacing = letterSpacing * (refUnits ? 1 : kLegacyPresetToRef)
       ..lineHeight = lineHeight
-      ..strokeWidth = strokeWidth
+      ..strokeWidth = strokeWidth * (refUnits ? 1 : kLegacyPresetToRef)
       ..strokeColor = strokeColor
       ..bgEnabled = bgEnabled
       ..bgColor = bgColor
@@ -126,6 +131,7 @@ class CaptionPreset {
         fadeIn: s.fadeIn,
         fadeOut: s.fadeOut,
         custom: true,
+        refUnits: true,
       );
 
   // ── JSON ────────────────────────────────────────────────────────────────
@@ -185,6 +191,7 @@ class CaptionPreset {
       fadeIn: _num(j['fadeIn'], 0),
       fadeOut: _num(j['fadeOut'], 0),
       custom: _bool(j['custom'], false),
+      refUnits: j['tu'] == 1,
     );
   }
 
@@ -213,6 +220,7 @@ class CaptionPreset {
         'fadeIn': fadeIn,
         'fadeOut': fadeOut,
         if (custom) 'custom': true,
+        if (refUnits) 'tu': 1,
       };
 
   /// What the app ships with.

@@ -23,6 +23,7 @@ class TimelineItem {
     this.movable = true,
     this.resizable = true,
     this.line = 0,
+    this.lined = false,
   });
 
   /// Whatever the editor uses to identify this thing. Passed back untouched.
@@ -40,6 +41,9 @@ class TimelineItem {
   /// The line its author put it on. Items on different lines never share a
   /// row, however far apart in time they are — that is the point of choosing.
   final int line;
+
+  /// Whether this layer can be put on another line (captions can).
+  final bool lined;
 }
 
 /// A collapsed group of layers of one kind, or one expanded kind's header.
@@ -90,6 +94,7 @@ class TimelinePanel extends StatefulWidget {
     this.alsoSelected = const {},
     this.onMove,
     this.onResize,
+    this.onLine,
     this.onEditStart,
     this.isPlaying = false,
     this.trimMode = false,
@@ -119,6 +124,9 @@ class TimelinePanel extends StatefulWidget {
 
   /// Resize a layer to the given window.
   final void Function(Object ref, double start, double end)? onResize;
+
+  /// A selected layer dragged up or down a row: [delta] lines, -1 or +1.
+  final void Function(Object ref, int delta)? onLine;
 
   /// Fired once when a move or resize begins, so the editor can take an undo
   /// snapshot before the value starts changing — one per gesture, not one per
@@ -194,6 +202,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
   /// display and commit step; if it fed back into the next frame's starting
   /// point the gesture would stall on the first landmark it touched.
   double? _rawDrag;
+
+  /// How far a selected block has been dragged up or down since it last
+  /// changed line.
+  double _lineDrag = 0;
 
   @override
   void dispose() {
@@ -744,13 +756,36 @@ class _TimelinePanelState extends State<TimelinePanel> {
       left: left, top: y, height: _rowH, width: width,
       child: GestureDetector(
         onTap: () => widget.onSelect(it.ref),
-        onHorizontalDragStart: (it.locked || !it.movable || widget.onMove == null)
+        // A block is moved once it is selected, as in other editors. Every
+        // block took the drag before, and with a title, a logo and thirty
+        // captions covering the tracks there was nowhere left to swipe the
+        // timeline along (client, 2026-12-12): the swipe moved a layer.
+        // Up or down moves a selected caption onto another line.
+        onVerticalDragStart: (!selected || it.locked || widget.onLine == null || !it.lined)
+            ? null
+            : (_) {
+                _lineDrag = 0;
+                widget.onEditStart?.call();
+              },
+        onVerticalDragUpdate: (!selected || it.locked || widget.onLine == null || !it.lined)
+            ? null
+            : (d) {
+                _lineDrag += d.delta.dy;
+                final step = _rowH * 0.7;
+                if (_lineDrag.abs() >= step) {
+                  final delta = _lineDrag > 0 ? 1 : -1;
+                  _lineDrag = 0;
+                  HapticFeedback.selectionClick();
+                  widget.onLine!(it.ref, delta);
+                }
+              },
+        onHorizontalDragStart: (!selected || it.locked || !it.movable || widget.onMove == null)
             ? null
             : (_) {
                 _rawDrag = it.start;
                 widget.onEditStart?.call();
               },
-        onHorizontalDragUpdate: (it.locked || !it.movable || widget.onMove == null)
+        onHorizontalDragUpdate: (!selected || it.locked || !it.movable || widget.onMove == null)
             ? null
             : (d) {
                 final span = it.end - it.start;

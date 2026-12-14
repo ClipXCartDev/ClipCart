@@ -45,7 +45,8 @@ void main() {
 
       for (final s in [a, b]) {
         expect(s.fontFamily, 'Inter');
-        expect(s.fontSize, 44);
+        // a built-in preset is set in 720p-preview pixels, applied in frame units
+        expect(s.fontSize, 44 * kLegacyPresetToRef);
         expect(s.color, 0xFFFFFFFF);
         expect(s.bold, isTrue);
         expect(s.italic, isFalse);

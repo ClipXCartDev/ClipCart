@@ -192,9 +192,9 @@ class ExportService {
     return null;
   }
 
-  /// A copy of [s] with every absolute-pixel value scaled by [k] — the text PNG
-  /// is rasterised at the ORIGINAL's resolution, not the preview's, so it stays
-  /// crisp and the same relative size the user saw.
+  /// A copy of [s] with every size turned into pixels of the output: [k] is
+  /// the frame height over [kRefFrameHeight]. The text PNG is rasterised at
+  /// the ORIGINAL's resolution, not the preview's, so it stays crisp.
   static SubtitleSegment _scaled(SubtitleSegment s, double k) => s.copy()
     ..fontSize = s.fontSize * k
     ..strokeWidth = s.strokeWidth * k
@@ -236,7 +236,13 @@ class ExportService {
       // the output frame, which text sizes are measured against in the
       // editor too: the crop for Fill, the padded box for Fit
       final (sw, sh) = size;
-      wrapWidth = VideoGeometry.frameIn(sw.toDouble(), sh.toDouble(), p.aspect.ratio, p.videoFitContain).w;
+      final frame = VideoGeometry.frameIn(sw.toDouble(), sh.toDouble(), p.aspect.ratio, p.videoFitContain);
+      wrapWidth = frame.w;
+      // frame units: pixels = size x frame height / kRefFrameHeight
+      if (p.textUnits == 1) k = frame.h / kRefFrameHeight;
+    } else if (p.textUnits == 1) {
+      // cannot measure the source: assume the frame the sizes are named for
+      k = 1.0;
     }
 
     // Render each VISIBLE, in-window subtitle to a PNG at video-pixel size.
@@ -257,6 +263,7 @@ class ExportService {
     // Where the video sits in the frame is resolved by VideoGeometry, which the
     // editor preview reads from as well. The preview and this filtergraph cannot
     // drift apart on scale or pan any more, because neither one works them out.
+    final srcAspect = await _sourceAspect(p.baseClipPath);
     final geo = VideoGeometry.resolve(
       aspectRatio: p.aspect.ratio,
       scale: p.videoScale,
@@ -264,11 +271,12 @@ class ExportService {
       dy: p.videoDy,
       fitContain: p.videoFitContain,
       bgColor: p.videoBgColor,
+      sourceAspect: srcAspect,
     );
     final cropFilter = geo.filterChain();
     // Where the picture actually is in the frame, so the mark lands on it and
     // not on a letterbox bar. Same answer the editor preview draws from.
-    final content = geo.contentRect(await _sourceAspect(p.baseClipPath) ?? 9 / 16);
+    final content = geo.contentRect(srcAspect ?? 9 / 16);
     double cropDx(double dx) => dx;
     double cropDy(double dy) => dy;
     const cropScaleW = 1.0;
