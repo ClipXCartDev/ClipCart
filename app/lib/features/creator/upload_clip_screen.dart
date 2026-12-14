@@ -52,7 +52,6 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
   Map<String, dynamic>? _overlays;
   double _baseDuration = 0;  // read from the picked file, for fitting captions
   String? _markKey;          // the creator's mark, as a storage key
-  String? _markName;
   String? _markLocalPath;    // the same mark on this device, to place it on the footage
   int _srtCount = 0;         // captions brought in from a subtitle file
   bool _importing = false;
@@ -201,17 +200,6 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
     }
   }
 
-  /// The creator's image logo, drawn on every customer's copy of this clip.
-  Future<void> _pickMark() async {
-    final res = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['png', 'webp'],
-    );
-    final file = res?.files.single;
-    if (file?.path == null) return;
-    await _uploadMark(file!.path!, file.name);
-  }
-
   /// Send an image logo up and keep its key. Also used for one added inside
   /// Lay it out: that one lived only on this phone, so no customer ever saw it.
   Future<void> _uploadMark(String path, String name) async {
@@ -220,7 +208,6 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
       final key = await context.read<CreatorService>().uploadMark(path, name);
       setState(() {
         _markKey = key;
-        _markName = name;
         _markLocalPath = path;
       });
       if (mounted) {
@@ -312,7 +299,6 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
         // customer's copy anyway.
         if (markPath == null) {
           _markKey = null;
-          _markName = null;
           _markLocalPath = null;
         }
         // the words as they were left in Lay it out, which is free to change them
@@ -610,7 +596,9 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
             const SizedBox(height: 10),
             _step(
               n: 4,
-              done: _logoText.text.trim().isNotEmpty || _markKey != null,
+              // the logo is the page's name as text; the client has no use for
+              // an image one
+              done: _logoText.text.trim().isNotEmpty,
               title: 'Logo',
               optional: true,
               body: Padding(
@@ -624,45 +612,6 @@ class _UploadClipScreenState extends State<UploadClipScreen> {
                       hintText: '@yourpage',
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  // an image logo as well, or instead
-                  Row(children: [
-                    if (_markKey != null && _markLocalPath != null)
-                      Container(
-                        width: 36,
-                        height: 36,
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(8)),
-                        clipBehavior: Clip.antiAlias,
-                        child: Image.file(File(_markLocalPath!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                      ),
-                    Expanded(
-                      child: Text(
-                        _markKey == null ? 'Or an image logo, a PNG' : (_markName ?? 'Image logo'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _note,
-                      ),
-                    ),
-                    if (_markUploading)
-                      const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.ink))
-                    else ...[
-                      if (_markKey != null)
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _markKey = null;
-                            _markName = null;
-                            _markLocalPath = null;
-                          }),
-                          child: const Text('Remove', style: TextStyle(fontFamily: kSans, fontWeight: FontWeight.w700, color: AppColors.inkMuted)),
-                        ),
-                      TextButton(
-                        onPressed: _pickMark,
-                        child: Text(_markKey == null ? 'Choose' : 'Replace',
-                            style: const TextStyle(fontFamily: kSans, fontWeight: FontWeight.w700, color: AppColors.ink, decoration: TextDecoration.underline)),
-                      ),
-                    ],
-                  ]),
                 ]),
               ),
             ),

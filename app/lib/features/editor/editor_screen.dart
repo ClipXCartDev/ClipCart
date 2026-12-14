@@ -1094,7 +1094,6 @@ class _EditorScreenState extends State<EditorScreen> {
               'title' => _addTitle,
               'text' => _addSubtitle,
               'handle' => _addUsername,
-              'image' => _addLogo,
               'cta' => _addCta,
               'outro' => _addEndingScreen,
               'emoji' => _openEmojiPicker,
@@ -1293,7 +1292,8 @@ class _EditorScreenState extends State<EditorScreen> {
                         (Icons.format_size_rounded, 'Title', () { Navigator.pop(context); _addTitle(); }, false),
                         (Icons.title_rounded, 'Text', () { Navigator.pop(context); _addSubtitle(); }, false),
                         // the page's name as text, or its logo as an image
-                        (Icons.alternate_email_rounded, 'Logo', () { Navigator.pop(context); _chooseLogo(); }, false),
+                        // the page's name as text: the client wants no image logo
+                        (Icons.alternate_email_rounded, 'Logo', () { Navigator.pop(context); _addUsername(); }, false),
                         (Icons.emoji_emotions_outlined, 'Emoji', () { Navigator.pop(context); _openEmojiPicker(); }, false),
                         (Icons.add_photo_alternate_outlined, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
                         (Icons.campaign_rounded, 'CTA', () { Navigator.pop(context); _addCta(); }, false),
@@ -2638,65 +2638,6 @@ class _EditorScreenState extends State<EditorScreen> {
       });
     }
     HapticFeedback.selectionClick();
-  }
-
-  /// The customer's own logo, as an image. Folding it into the text handle
-  /// took away the one thing a page with a real logo wanted. A clip that came
-  /// with a creator's mark keeps that mark - it is on every copy - so the logo
-  /// goes on as an image layer of its own rather than in the mark's place.
-  Future<void> _addLogo() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image);
-    final path = res?.files.single.path;
-    if (path == null || !mounted) return;
-    // Laying out a clip, a second image replaces the first: stickers stay on
-    // the author's phone, so it would never reach a customer.
-    if (_project!.logoPath != null && !widget.isAuthoring) {
-      _addSticker(path);
-      return;
-    }
-    _snapshot();
-    setState(() {
-      _project!.logoPath = path;
-      _selected = 'logo';
-    });
-  }
-
-  /// Logo: the page's name typed out, which is what meme pages stamp on a
-  /// clip, or an image of the page's logo.
-  void _chooseLogo() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        Widget option(IconData icon, String title, String note, VoidCallback onTap) => ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              leading: Container(
-                width: 40, height: 40, alignment: Alignment.center,
-                decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: EdColors.line)),
-                child: Icon(icon, size: 20, color: EdColors.ink),
-              ),
-              title: Text(title, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14.5)),
-              subtitle: Text(note, style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5)),
-              onTap: () {
-                Navigator.pop(ctx);
-                onTap();
-              },
-            );
-        return Container(
-          decoration: const BoxDecoration(color: EdColors.bg, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-          padding: EdgeInsets.fromLTRB(14, 10, 14, 12 + MediaQuery.of(ctx).viewPadding.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Center(child: _Grabber()),
-            const Padding(
-              padding: EdgeInsets.only(left: 4, bottom: 4),
-              child: Text('Logo', style: TextStyle(color: EdColors.ink, fontSize: 16, fontWeight: FontWeight.w600)),
-            ),
-            option(Icons.alternate_email_rounded, 'Text logo', 'Your page name, like @yourpage', _addUsername),
-            option(Icons.image_outlined, 'Image logo', 'A PNG of your logo', _addLogo),
-          ]),
-        );
-      },
-    );
   }
 
   /// A headline across the top for the whole clip - what a page puts over a
