@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
@@ -96,7 +97,8 @@ class TimelinePanel extends StatefulWidget {
     this.onResize,
     this.onLine,
     this.onEditStart,
-    this.isPlaying = false,
+    this.playing,
+    this.onScrubStart,
     this.trimMode = false,
     this.onTrim,
     this.compact = false,
@@ -113,7 +115,14 @@ class TimelinePanel extends StatefulWidget {
   final double trimStart;
   final double? trimEnd;
   final Object? selected;
-  final bool isPlaying;
+
+  /// Whether the video is playing. While it is, the timeline runs under the
+  /// fixed playhead.
+  final ValueListenable<bool>? playing;
+
+  /// The finger took the timeline: the editor stops playback, so what is
+  /// under the playhead is what the picture shows.
+  final VoidCallback? onScrubStart;
 
   final void Function(double seconds) onSeek;
   final void Function(String groupId) onToggleGroup;
@@ -153,7 +162,7 @@ class TimelinePanel extends StatefulWidget {
   State<TimelinePanel> createState() => _TimelinePanelState();
 }
 
-class _TimelinePanelState extends State<TimelinePanel> {
+class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProviderStateMixin {
   static const double _rulerH = 20;
   static const double _videoH = 46;
   static const double _rowH = 34;
@@ -165,10 +174,11 @@ class _TimelinePanelState extends State<TimelinePanel> {
   /// time, which is what makes it a track header rather than a label.
   static const double _gutterW = 46;
 
-  /// A small lead-in so the very start of the clip is still grabbable, and the
-  /// same at the end. Not half a screen: that belongs to a fixed centre
-  /// playhead, and this one moves with the time.
-  static const double _pad = 10;
+  /// Half the visible width, before the clip and after it, so any moment
+  /// of it can sit under the playhead, which stays in the middle while the
+  /// time moves under it - the way CapCut and the rest do it (client,
+  /// 2026-12-14). Set from the layout.
+  double _pad = 10;
 
   /// The zoom row above the tracks. It is part of the panel, so the panel's
   /// height has to include it - left out, it ate the bottom of the last lane,
@@ -207,11 +217,144 @@ class _TimelinePanelState extends State<TimelinePanel> {
   /// changed line.
   double _lineDrag = 0;
 
+  /// The finger is moving the timeline, or it is still gliding after one
+  /// did: what reaches the playhead is the time to show.
+  bool _userScrolling = false;
+
+  /// A block or a trim handle is being dragged. The timeline holds still
+  /// under it, or the thing being dragged would slide away from the finger.
+  bool _editing = false;
+
+  /// Fingers on the tracks, for the pinch.
+  final Map<int, Offset> _pointers = {};
+  double _pinchFrom = 0;
+
+  /// Playback position arrives ten times a second. Scrolling on that alone
+  /// steps; the ticker carries the timeline between reports at the rate the
+  /// video plays.
+  late final Ticker _ticker = createTicker(_onTick);
+  double _anchorPos = 0;
+  Duration _anchorAt = Duration.zero;
+  Duration _now = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.position.addListener(_onPosition);
+    widget.playing?.addListener(_onPlaying);
+    _anchorPos = widget.position.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant TimelinePanel old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.position, widget.position)) {
+      old.position.removeListener(_onPosition);
+      widget.position.addListener(_onPosition);
+    }
+    if (!identical(old.playing, widget.playing)) {
+      old.playing?.removeListener(_onPlaying);
+      widget.playing?.addListener(_onPlaying);
+      _onPlaying();
+    }
+  }
+
   @override
   void dispose() {
+    widget.position.removeListener(_onPosition);
+    widget.playing?.removeListener(_onPlaying);
+    _ticker.dispose();
     _scroll.dispose();
     super.dispose();
   }
+
+  bool get _isPlaying => widget.playing?.value ?? false;
+
+  void _onPlaying() {
+    if (_isPlaying) {
+      _anchorPos = widget.position.value;
+      _anchorAt = _now;
+      if (!_ticker.isActive) _ticker.start();
+    } else {
+      if (_ticker.isActive) _ticker.stop();
+      _now = Duration.zero;
+      _anchorAt = Duration.zero;
+      _centreOn(widget.position.value);
+    }
+  }
+
+  void _onPosition() {
+    _anchorPos = widget.position.value;
+    _anchorAt = _now;
+    if (!_isPlaying) _centreOn(_anchorPos);
+  }
+
+  void _onTick(Duration elapsed) {
+    _now = elapsed;
+    // never more than a report and a half ahead of the last one: if playback
+    // stalls, the timeline waits for it instead of running on alone
+    final ahead = ((elapsed - _anchorAt).inMicroseconds / 1e6).clamp(0.0, 0.15);
+    _centreOn(_anchorPos + ahead);
+  }
+
+  /// Scroll so [seconds] is under the playhead. Not while a finger is on the
+  /// timeline: it is the one choosing the time then.
+  void _centreOn(double seconds) {
+    if (_userScrolling || _editing || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final target = _scale.xOf(_clampTime(seconds)).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+    if ((pos.pixels - target).abs() > 0.5) _scroll.jumpTo(target);
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    if (n is ScrollStartNotification && n.dragDetails != null) {
+      _userScrolling = true;
+      widget.onScrubStart?.call();
+    } else if (n is ScrollUpdateNotification && _userScrolling) {
+      widget.onSeek(_clampTime(_scale.secondsOf(n.metrics.pixels)));
+    } else if (n is ScrollEndNotification && _userScrolling) {
+      _userScrolling = false;
+      // the editor keeps the playhead inside the trim; show where it landed
+      WidgetsBinding.instance.addPostFrameCallback((_) => _centreOn(widget.position.value));
+    }
+    return false;
+  }
+
+  void _pointerDown(PointerDownEvent e) {
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length == 2) {
+      final v = _pointers.values.toList();
+      _pinchFrom = (v[0] - v[1]).distance;
+      _zoomStart = _scale.zoom;
+      _userScrolling = false;
+      setState(() => _zooming = true);
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.localPosition;
+    if (!_zooming || _pointers.length < 2 || _pinchFrom < 24) return;
+    final v = _pointers.values.toList();
+    final d = (v[0] - v[1]).distance;
+    setState(() {
+      _userZoomed = true;
+      _scale = TimelineScale(_zoomStart * d / _pinchFrom);
+    });
+    // zoom about the playhead: the moment under it stays under it
+    WidgetsBinding.instance.addPostFrameCallback((_) => _centreOnNow());
+  }
+
+  void _pointerUp(PointerEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pointers.length < 2 && _zooming) {
+      setState(() => _zooming = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _centreOnNow());
+    }
+  }
+
+  void _centreOnNow() => _centreOn(widget.position.value);
 
   double get _end => widget.trimEnd ?? widget.duration;
 
@@ -239,18 +382,6 @@ class _TimelinePanelState extends State<TimelinePanel> {
 
   double _contentW() => _scale.contentWidth(widget.duration) + _pad * 2;
 
-  /// Keep the playhead on screen while it is moving under playback.
-  void _followPlayhead() {
-    if (!widget.isPlaying || !_scroll.hasClients) return;
-    final x = _pad + _scale.xOf(widget.position.value);
-    final view = _scroll.position.viewportDimension;
-    final left = _scroll.offset, right = left + view;
-    if (x < left + 40 || x > right - 40) {
-      final target = (x - view / 2).clamp(0.0, math.max(0.0, _contentW() - view)).toDouble();
-      _scroll.jumpTo(target);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final rows = _rowsHeight();
@@ -269,50 +400,63 @@ class _TimelinePanelState extends State<TimelinePanel> {
             // onto one screen left each caption a sliver with room for an
             // icon and not a word of its text, where other editors open at a
             // zoom that reads and let the track scroll.
+            final view = math.max(0.0, c.maxWidth - _gutterW);
+            final pad = view / 2;
+            if ((pad - _pad).abs() > 0.5) {
+              _pad = pad;
+              WidgetsBinding.instance.addPostFrameCallback((_) => _centreOnNow());
+            }
             if (!_userZoomed &&
                 widget.duration > 0 &&
-                c.maxWidth > 0 &&
+                view > 0 &&
                 (c.maxWidth - _fitWidth).abs() > 8) {
-              final fit = TimelineScale.fit(widget.duration, c.maxWidth - _pad * 2);
+              final fit = TimelineScale.fit(widget.duration, view - 20);
               // 0.6 keeps a ten-second clip whole on a phone and still gives
               // a three-second caption room for its first words
               _scale = fit.zoom >= 0.6 ? fit : TimelineScale(0.6);
               _fitWidth = c.maxWidth;
+              WidgetsBinding.instance.addPostFrameCallback((_) => _centreOnNow());
             }
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: _gutterW, child: _gutter()),
-              Expanded(child: GestureDetector(
-              // Two fingers zoom; one finger is left to the scroller and to the
-              // blocks, which is why the pointer count is checked rather than
-              // taking every scale gesture.
-              onScaleStart: (d) {
-                if (d.pointerCount >= 2) {
-                  setState(() {
-                    _zooming = true;
-                    _zoomStart = _scale.zoom;
-                  });
-                }
-              },
-              onScaleUpdate: (d) {
-                if (!_zooming || d.pointerCount < 2) return;
-                setState(() {
-                  _userZoomed = true;
-                  _scale = TimelineScale(_zoomStart * d.horizontalScale);
-                });
-              },
-              onScaleEnd: (_) => setState(() => _zooming = false),
-              child: SingleChildScrollView(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                physics: _zooming
-                    ? const NeverScrollableScrollPhysics()
-                    : const BouncingScrollPhysics(),
-                child: SizedBox(
-                  width: _contentW(),
-                  child: _tracks(),
+              Expanded(child: Stack(children: [
+                // Two fingers zoom. Counted from the raw pointers, which no
+                // gesture can take away: as a scale gesture it lost to the
+                // scroller, which claims a finger as soon as it moves, so a
+                // pinch mostly scrolled instead (client, 2026-12-14).
+                Positioned.fill(child: Listener(
+                  onPointerDown: _pointerDown,
+                  onPointerMove: _pointerMove,
+                  onPointerUp: _pointerUp,
+                  onPointerCancel: _pointerUp,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: SingleChildScrollView(
+                      controller: _scroll,
+                      scrollDirection: Axis.horizontal,
+                      physics: _zooming
+                          ? const NeverScrollableScrollPhysics()
+                          : const ClampingScrollPhysics(),
+                      child: SizedBox(
+                        width: _contentW(),
+                        child: _tracks(),
+                      ),
+                    ),
+                  ),
+                )),
+                // the playhead stays in the middle; the time moves under it
+                Positioned(
+                  left: view / 2 - 1, top: 0, bottom: 0,
+                  child: IgnorePointer(child: Container(width: 2, color: EdColors.ink)),
                 ),
-              ),
-              )),
+                Positioned(
+                  left: view / 2 - 6, top: 0,
+                  child: IgnorePointer(
+                    child: Container(width: 12, height: 12,
+                        decoration: const BoxDecoration(color: EdColors.ink, shape: BoxShape.circle)),
+                  ),
+                ),
+              ])),
             ]);
           }),
         ),
@@ -492,34 +636,27 @@ class _TimelinePanelState extends State<TimelinePanel> {
   }
 
   Widget _tracks() {
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.position,
-      builder: (context, pos, _) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _followPlayhead());
-        final playX = _pad + _scale.xOf(pos);
+    {
+      {
         final rows = _rowsHeight();
         final totalH = _rulerH + _gap + _videoH + _gap + rows;
         return SizedBox(
           height: totalH,
           child: Stack(clipBehavior: Clip.none, children: [
-            // A tap anywhere that is not a block puts the playhead there. A
-            // swipe scrolls the timeline: dragging here used to scrub, and
-            // with the blocks and the trim taking the rest, a swipe could
-            // never scroll at all (client, 2026-12-12). Scrubbing is on the
-            // ruler, where the times are.
+            // A tap anywhere that is not a block brings that moment under the
+            // playhead. A swipe scrolls the timeline, and scrolling it is the
+            // scrub: what passes under the playhead is what the video shows.
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTapDown: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
+                onTapUp: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
               ),
             ),
             Positioned(
               left: 0, right: 0, top: 0, height: _rulerH,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapDown: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
-                onHorizontalDragUpdate: (d) =>
-                    widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
+                onTapUp: (d) => widget.onSeek(_clampTime(_scale.secondsOf(d.localPosition.dx - _pad))),
                 child: _ruler(),
               ),
             ),
@@ -572,21 +709,10 @@ class _TimelinePanelState extends State<TimelinePanel> {
                 left: _pad + _scale.xOf(_snapGuide!) - 0.5, top: 0, height: totalH,
                 child: IgnorePointer(child: Container(width: 1, color: EdColors.okIcon)),
               ),
-            Positioned(
-              left: playX - 1, top: 0, height: totalH,
-              child: IgnorePointer(child: Container(width: 2, color: EdColors.ink)),
-            ),
-            Positioned(
-              left: playX - 6, top: -3,
-              child: IgnorePointer(
-                child: Container(width: 12, height: 12,
-                    decoration: const BoxDecoration(color: EdColors.ink, shape: BoxShape.circle)),
-              ),
-            ),
           ]),
         );
-      },
-    );
+      }
+    }
   }
 
   /// Handles for the in and out points, over a receiver that spans the track.
@@ -631,6 +757,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
             _trimGrab = (fx - startX).abs() <= (fx - endX).abs() ? 1 : 2;
             _trimGrabX = fx;
             _trimGrabVal = _trimGrab == 1 ? widget.trimStart : _end;
+            _editing = true;
             widget.onEditStart?.call();
             HapticFeedback.selectionClick();
             setState(() {});
@@ -647,10 +774,12 @@ class _TimelinePanelState extends State<TimelinePanel> {
             _trimGrab = 0;
             _snapGuide = null;
             _snapBuzzed = false;
+            _editing = false;
           }),
           onHorizontalDragCancel: () => setState(() {
             _trimGrab = 0;
             _snapGuide = null;
+            _editing = false;
           }),
         ),
       ),
@@ -794,6 +923,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
             ? null
             : (_) {
                 _rawDrag = it.start;
+                _editing = true;
                 widget.onEditStart?.call();
               },
         onHorizontalDragUpdate: (!selected || it.locked || !it.movable || widget.onMove == null)
@@ -827,6 +957,12 @@ class _TimelinePanelState extends State<TimelinePanel> {
           _rawDrag = null;
           _snapGuide = null;
           _snapBuzzed = false;
+          _editing = false;
+        }),
+        onHorizontalDragCancel: (!selected || it.locked || !it.movable || widget.onMove == null) ? null : () => setState(() {
+          _rawDrag = null;
+          _snapGuide = null;
+          _editing = false;
         }),
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned.fill(child: Opacity(
@@ -851,6 +987,7 @@ class _TimelinePanelState extends State<TimelinePanel> {
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (_) {
           _rawDrag = left ? it.start : it.end;
+          _editing = true;
           widget.onEditStart?.call();
         },
         onHorizontalDragUpdate: (d) {
@@ -871,6 +1008,12 @@ class _TimelinePanelState extends State<TimelinePanel> {
           _rawDrag = null;
           _snapGuide = null;
           _snapBuzzed = false;
+          _editing = false;
+        }),
+        onHorizontalDragCancel: () => setState(() {
+          _rawDrag = null;
+          _snapGuide = null;
+          _editing = false;
         }),
         // The target is 22 wide; the handle drawn inside it is 11 and sits on
         // the block's own edge, so the frame reads as one shape rather than a

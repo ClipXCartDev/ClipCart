@@ -84,6 +84,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// repaints on this alone — rebuilding the whole editor sixty times a second
   /// is what makes a scrub feel heavy.
   final ValueNotifier<double> _posSec = ValueNotifier<double>(0);
+  /// Whether the video is playing, for the timeline, which runs under its
+  /// fixed playhead while it is.
+  final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
 
   /// Real frames for the base track. Empty until extraction finishes, which it
   /// does in the background.
@@ -505,6 +508,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final v = vc?.value;
     if (vc == null || v == null || !v.isInitialized) return;
     final pos = v.position.inMilliseconds;
+    _playing.value = v.isPlaying;
     // While a scrub is in flight the finger is the truth, not the decoder.
     if (v.isPlaying ||
         _seekHoldUntil == null ||
@@ -4142,7 +4146,15 @@ class _EditorScreenState extends State<EditorScreen> {
     return TimelinePanel(
       duration: dur,
       position: _posSec,
-      isPlaying: _vc?.value.isPlaying ?? false,
+      playing: _playing,
+      // a swipe on the timeline is a scrub: stop, so the frame under the
+      // playhead is the one being looked for
+      onScrubStart: () {
+        if (_vc?.value.isPlaying ?? false) {
+          _vc!.pause();
+          setState(() {});
+        }
+      },
       groups: groups,
       filmstrip: _strip,
       trimStart: _project!.trimStart,
@@ -4803,25 +4815,26 @@ class _EditorScreenState extends State<EditorScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _lineRow(s, mut, tile, line, brand),
       const SizedBox(height: 12),
-      // Screen coordinates on the frame the sizes are named for: 0, 0 is the
-      // top left, x runs right and y down, and the numbers are where the
-      // layer's top-left corner sits (client, 2026-12-12).
+      // Screen coordinates on the frame the sizes are named for, measured from
+      // its centre: 0, 0 puts the layer dead centre, x runs right and y down,
+      // so the top left quarter is -x, -y (client, 2026-12-14). The numbers
+      // are where the layer's own centre sits.
       Builder(builder: (_) {
         final (fw, fh, box) = _frameAndBox(s);
         final bw = box.width, bh = box.height;
-        final x = keepInside(s.dx * fw, bw, fw) - bw / 2;
-        final y = keepInside(s.dy * fh, bh, fh) - bh / 2;
-        final maxX = math.max(0.0, fw - bw), maxY = math.max(0.0, fh - bh);
+        final x = keepInside(s.dx * fw, bw, fw) - fw / 2;
+        final y = keepInside(s.dy * fh, bh, fh) - fh / 2;
+        final maxX = math.max(0.0, fw - bw) / 2, maxY = math.max(0.0, fh - bh) / 2;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: _NumFieldLight(label: 'X px', value: x, min: 0, max: maxX,
-                onChanged: (v) => _mutate(() => s.dx = ((v.clamp(0.0, maxX) + bw / 2) / fw).clamp(0.0, 1.0)))),
+            Expanded(child: _NumFieldLight(label: 'X px', value: x, min: -maxX, max: maxX, signed: true,
+                onChanged: (v) => _mutate(() => s.dx = ((v.clamp(-maxX, maxX) + fw / 2) / fw).clamp(0.0, 1.0)))),
             const SizedBox(width: 8),
-            Expanded(child: _NumFieldLight(label: 'Y px', value: y, min: 0, max: maxY,
-                onChanged: (v) => _mutate(() => s.dy = ((v.clamp(0.0, maxY) + bh / 2) / fh).clamp(0.0, 1.0)))),
+            Expanded(child: _NumFieldLight(label: 'Y px', value: y, min: -maxY, max: maxY, signed: true,
+                onChanged: (v) => _mutate(() => s.dy = ((v.clamp(-maxY, maxY) + fh / 2) / fh).clamp(0.0, 1.0)))),
           ]),
           const SizedBox(height: 4),
-          Text('On a ${fw.round()} x ${fh.round()} frame. 0, 0 is the top left corner.',
+          Text('On a ${fw.round()} x ${fh.round()} frame. 0, 0 is the centre; right and down are plus.',
               style: TextStyle(fontSize: 11, color: mut)),
         ]);
       }),
@@ -5434,7 +5447,8 @@ class _NumFieldState extends State<_NumField> {
 
 /// Light-styled numeric field for the white text panel (dark text on light).
 class _NumFieldLight extends StatefulWidget {
-  const _NumFieldLight({required this.label, required this.value, required this.min, required this.max, required this.onChanged, this.decimals = 0});
+  const _NumFieldLight({required this.label, required this.value, required this.min, required this.max, required this.onChanged, this.decimals = 0, this.signed = false});
+  final bool signed;
   final String label;
   final double value, min, max;
   final int decimals;
@@ -5472,7 +5486,7 @@ class _NumFieldLightState extends State<_NumFieldLight> {
       const SizedBox(height: 4),
       TextField(
         controller: _c, focusNode: _f,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: TextInputType.numberWithOptions(decimal: true, signed: widget.signed),
         textAlign: TextAlign.center,
         style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 14, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()]),
         cursorColor: _kAccent,
