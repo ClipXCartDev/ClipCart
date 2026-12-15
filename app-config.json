@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.4",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.4.apk",
-  "update_notes": "The logo is your page name as text.",
-  "min_version": "3.2.4",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.4-arm32.apk"
+  "latest_version": "3.2.5",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.5.apk",
+  "update_notes": "The timeline now runs under a fixed playhead, a swipe scrubs the video, two fingers zoom, and text placement counts from the centre.",
+  "min_version": "3.2.5",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.5-arm32.apk"
 }
