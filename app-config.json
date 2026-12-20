@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.5",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.5.apk",
-  "update_notes": "The timeline now runs under a fixed playhead, a swipe scrubs the video, two fingers zoom, and text placement counts from the centre.",
-  "min_version": "3.2.5",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.5-arm32.apk"
+  "latest_version": "3.2.6",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.6.apk",
+  "update_notes": "Explore search and filters stay in place. Editor: full screen preview, text size from 1, line gap, easier buttons on small text, sharper exports.",
+  "min_version": "3.2.6",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.6-arm32.apk"
 }
