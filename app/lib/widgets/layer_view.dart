@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart' show kSans;
 import '../models/editor_state.dart';
 
 /// How much room a text layer's box leaves around its words, and how round
@@ -13,11 +14,17 @@ class TextBoxMetrics {
   static double radius(double size) => size * 0.18;
 }
 
+/// The face of a layer left on the default font. It has to be named: on
+/// screen an unnamed one picks up the app's own, and in the export, which has
+/// no app around it, the phone's - so the file was set in a wider face than
+/// the preview, and a different one on every make of phone.
+String layerFont(SubtitleSegment s) => s.fontFamily ?? kSans;
+
 /// The font a text layer is set in at [scale] screen pixels per size unit,
 /// without the shadows (which do not change its size). Shared by the box
 /// that draws it and the measurement that places it.
 TextStyle layerTextStyle(SubtitleSegment s, double scale) => TextStyle(
-      fontFamily: s.fontFamily,
+      fontFamily: layerFont(s),
       color: s.uiColor,
       fontSize: math.max(0.5, s.effectiveSize * scale),
       fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,

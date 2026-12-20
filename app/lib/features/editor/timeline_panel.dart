@@ -102,6 +102,7 @@ class TimelinePanel extends StatefulWidget {
     this.trimMode = false,
     this.onTrim,
     this.compact = false,
+    this.clock,
   });
 
   final double duration;
@@ -154,6 +155,9 @@ class TimelinePanel extends StatefulWidget {
   /// scrolls, instead of squeezing the video into a tenth of the screen.
   final bool compact;
 
+  /// The time played and the length, shown at the left of the zoom row.
+  final Widget? clock;
+
   /// Layers being styled along with [selected]. Drawn selected too, so a
   /// multiple selection is visible where it was made.
   final Set<Object> alsoSelected;
@@ -170,8 +174,9 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
   /// objects; touching bands read as a stack.
   static const double _gap = 2;
 
-  /// The fixed column of lane tiles down the left. It does not scroll with the
-  /// time, which is what makes it a track header rather than a label.
+  /// The column of lane tiles. It sits against the start of the tracks and
+  /// scrolls with them, so the whole width is timeline once the clip is under
+  /// way - as the client showed from another editor (2026-12-16).
   static const double _gutterW = 46;
 
   /// Half the visible width, before the clip and after it, so any moment
@@ -400,7 +405,7 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
             // onto one screen left each caption a sliver with room for an
             // icon and not a word of its text, where other editors open at a
             // zoom that reads and let the track scroll.
-            final view = math.max(0.0, c.maxWidth - _gutterW);
+            final view = c.maxWidth;
             final pad = view / 2;
             if ((pad - _pad).abs() > 0.5) {
               _pad = pad;
@@ -417,46 +422,43 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
               _fitWidth = c.maxWidth;
               WidgetsBinding.instance.addPostFrameCallback((_) => _centreOnNow());
             }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: _gutterW, child: _gutter()),
-              Expanded(child: Stack(children: [
-                // Two fingers zoom. Counted from the raw pointers, which no
-                // gesture can take away: as a scale gesture it lost to the
-                // scroller, which claims a finger as soon as it moves, so a
-                // pinch mostly scrolled instead (client, 2026-12-14).
-                Positioned.fill(child: Listener(
-                  onPointerDown: _pointerDown,
-                  onPointerMove: _pointerMove,
-                  onPointerUp: _pointerUp,
-                  onPointerCancel: _pointerUp,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _onScroll,
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      scrollDirection: Axis.horizontal,
-                      physics: _zooming
-                          ? const NeverScrollableScrollPhysics()
-                          : const ClampingScrollPhysics(),
-                      child: SizedBox(
-                        width: _contentW(),
-                        child: _tracks(),
-                      ),
+            return Stack(children: [
+              // Two fingers zoom. Counted from the raw pointers, which no
+              // gesture can take away: as a scale gesture it lost to the
+              // scroller, which claims a finger as soon as it moves, so a
+              // pinch mostly scrolled instead (client, 2026-12-14).
+              Positioned.fill(child: Listener(
+                onPointerDown: _pointerDown,
+                onPointerMove: _pointerMove,
+                onPointerUp: _pointerUp,
+                onPointerCancel: _pointerUp,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    physics: _zooming
+                        ? const NeverScrollableScrollPhysics()
+                        : const ClampingScrollPhysics(),
+                    child: SizedBox(
+                      width: _contentW(),
+                      child: _tracks(),
                     ),
                   ),
-                )),
-                // the playhead stays in the middle; the time moves under it
-                Positioned(
-                  left: view / 2 - 1, top: 0, bottom: 0,
-                  child: IgnorePointer(child: Container(width: 2, color: EdColors.ink)),
                 ),
-                Positioned(
-                  left: view / 2 - 6, top: 0,
-                  child: IgnorePointer(
-                    child: Container(width: 12, height: 12,
-                        decoration: const BoxDecoration(color: EdColors.ink, shape: BoxShape.circle)),
-                  ),
+              )),
+              // the playhead stays in the middle; the time moves under it
+              Positioned(
+                left: view / 2 - 1, top: 0, bottom: 0,
+                child: IgnorePointer(child: Container(width: 2, color: EdColors.ink)),
+              ),
+              Positioned(
+                left: view / 2 - 6, top: 0,
+                child: IgnorePointer(
+                  child: Container(width: 12, height: 12,
+                      decoration: const BoxDecoration(color: EdColors.ink, shape: BoxShape.circle)),
                 ),
-              ])),
+              ),
             ]);
           }),
         ),
@@ -556,6 +558,7 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
   Widget _zoomBar() => SizedBox(
         height: _zoomH,
         child: Row(children: [
+          if (widget.clock != null) Padding(padding: const EdgeInsets.only(left: 14), child: widget.clock),
           const Spacer(),
           _zoomBtn(Icons.remove_rounded, () => setState(() {
                 _userZoomed = true;
@@ -585,7 +588,7 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
         ),
       );
 
-  /// One tile per lane, fixed while the time scrolls past it.
+  /// One tile per lane, at the start of it, scrolling with it.
   ///
   /// It names the lane and, on a kind that holds more than one layer, carries
   /// the chevron that folds them into a single row. Without it the lanes were
@@ -698,6 +701,10 @@ class _TimelinePanelState extends State<TimelinePanel> with SingleTickerProvider
                   ),
                 ),
               ),
+            Positioned(
+              left: _pad - _gutterW, top: 0, width: _gutterW, height: totalH,
+              child: _gutter(),
+            ),
             ..._layerRows(_rulerH + _gap + _videoH + _gap),
             if (widget.trimMode && widget.onTrim != null)
               Positioned(

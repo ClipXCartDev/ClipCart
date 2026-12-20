@@ -77,35 +77,6 @@ class ExportService {
   static Future<void> _until(Completer<void> done) =>
       Future.any([done.future, _cancelWait?.future ?? done.future]);
 
-  /// Whether this device can really encode through MediaCodec.
-  ///
-  /// The encoder being compiled into the FFmpeg build says nothing about the
-  /// device exposing it, and finding out the hard way would mean losing a whole
-  /// render. So it is settled once with a throwaway frame — well under a second
-  /// — and the answer kept for the rest of the session.
-  static bool? _hwEncode;
-
-  static Future<bool> _hardwareEncodeWorks() async {
-    if (_hwEncode != null) return _hwEncode!;
-    try {
-      final probe = '${(await getTemporaryDirectory()).path}/hwprobe.mp4';
-      final done = Completer<void>();
-      final session = await FFmpegKit.executeWithArgumentsAsync([
-        '-y', '-f', 'lavfi', '-i', 'color=c=black:s=320x240:d=0.1',
-        '-c:v', 'h264_mediacodec', '-b:v', '200k', '-pix_fmt', 'yuv420p', probe,
-      ], (_) => done.complete());
-      await _until(done);  // a stop during the probe must not hang either
-      final ok = !_cancelRequested &&
-          ReturnCode.isSuccess(await session.getReturnCode()) &&
-          await _videoSeconds(probe) != null;
-      try { File(probe).deleteSync(); } catch (_) {}
-      _hwEncode = ok;
-    } catch (_) {
-      _hwEncode = false;
-    }
-    return _hwEncode!;
-  }
-
   /// Seconds of video in [path], or null when it holds no video stream at all.
   ///
   /// An encoder can exit cleanly having written no picture: MediaCodec on the
@@ -141,12 +112,6 @@ class ExportService {
   /// can never carry an older failure's reason.
   static String lastFailure = '';
 
-  /// Target bitrate for the hardware encoder, which works to a bitrate rather
-  /// than to a quality level the way libx264's CRF does. Chosen for clips that
-  /// are going straight to a social feed: visually clean, and small enough that
-  /// uploading one on mobile data is not a punishment.
-  static String _hwBitrate(int shortEdge) => shortEdge >= 1080 ? '6M' : '3M';
-
   /// [onProgress] receives 0.0..1.0 during the render (from real FFmpeg frame
   /// statistics — honest progress, no fake bar). It may not reach exactly 1.0.
   /// Width over height of the source's video stream, or null if it cannot be
@@ -162,6 +127,24 @@ class ExportService {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// The colour matrix the source says it is in; bt709 when it does not say.
+  ///
+  /// FFmpeg started the graph believing the source was `gbr`, which no H.264
+  /// yuv file is, and wrote that on the exported file for players to misread.
+  static Future<String> _sourceMatrix(String path) async {
+    const known = {'bt709', 'smpte170m', 'bt470bg', 'bt2020nc'};
+    try {
+      final info = (await FFprobeKit.getMediaInformation(path)).getMediaInformation();
+      for (final st in info?.getStreams() ?? const []) {
+        if (st.getType() == 'video') {
+          final m = st.getStringProperty('color_space');
+          if (known.contains(m)) return m!;
+        }
+      }
+    } catch (_) {}
+    return 'bt709';
   }
 
   /// Width and height of the source's video stream, or null.
@@ -321,7 +304,7 @@ class ExportService {
     // is how the editor previews it.
     final look = VideoLook.byId(p.lookId).filterChain();
     final fc = StringBuffer()
-      ..write('[0:v]')
+      ..write('[0:v]setparams=colorspace=${await _sourceMatrix(src)},')
       ..write(look == null ? '' : '$look,')
       ..write(cropFilter)
       ..write('[bg];');
@@ -410,30 +393,27 @@ class ExportService {
     parts.addAll(['-filter_complex', fc.toString(), '-map', '[vout]', '-map', audioMap]);
     // Cap to the intended clip length.
     parts.addAll(['-t', _f(p.outDuration, 3)]);
-    // Hand the encode to the phone's video chip where that is possible, and
-    // fall back to the CPU where it is not. The fallback is not a rare path to
-    // be ignored: emulators and some older devices have no usable encoder.
-    // Everything above describes the picture; what follows is only how it is
-    // encoded, which is why the two can be retried independently.
+    // Encoded on the CPU, to a quality rather than a bitrate. The phone's video
+    // chip was used before, and is free to ignore the bitrate it is given: a
+    // Xiaomi 24108PCE2I wrote 259 kb/s whether asked for 3M or 6M, and the
+    // video came out in blocks. On that phone veryfast took 3.1s for twelve
+    // seconds of clip where the chip took 2.3s.
     final common = <String>[
       '-r', '${p.fps}',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest',
     ];
-    List<String> encoder(bool hw) => hw
-        ? ['-c:v', 'h264_mediacodec', '-b:v', _hwBitrate(p.resolution.shortEdge)]
-        // crf 18 is visually lossless; medium trades a little speed for size.
-        : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-profile:v', 'high', '-level', '4.1'];
+    const encoder = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-profile:v', 'high'];
 
     // Total output frames (for honest progress from FFmpeg statistics).
     final totalFrames = (p.outDuration * p.fps).round().clamp(1, 1 << 30);
 
     /// Runs one encode. Returns null on success, or the encoder's log.
-    Future<String?> run(bool hw) async {
+    Future<String?> run() async {
       // Run async so the Statistics callback fires; await via a Completer.
       final done = Completer<void>();
       final session = await FFmpegKit.executeWithArgumentsAsync(
-        [...parts, ...encoder(hw), ...common, output],
+        [...parts, ...encoder, ...common, output],
         (_) => done.complete(),
         (_) {},
         (Statistics stats) {
@@ -463,21 +443,11 @@ class ExportService {
       }
       // the graph that failed, in one piece — reconstructing it from the
       // project afterwards is guesswork, and guesswork is what cost the time
-      debugPrint('[export] args: ${[...parts, ...encoder(hw), ...common, output].join(' ')}');
+      debugPrint('[export] args: ${[...parts, ...encoder, ...common, output].join(' ')}');
       return 'rc=$rc\n${await session.getAllLogsAsString() ?? ''}';
     }
 
-    // The probe proves the device HAS a MediaCodec encoder, not that it will
-    // accept these frames. When it balks, fall back instead of losing a render
-    // the CPU path can finish.
-    var failure = await run(await _hardwareEncodeWorks());
-    if (failure != null && _hwEncode == true) {
-      debugPrint('[export] hardware encode refused the render; retrying on CPU');
-      _logTail(failure);
-      _hwEncode = false; // do not pay for that attempt twice in one session
-      onProgress?.call(0);
-      failure = await run(false);
-    }
+    final failure = await run();
     // a stop that arrived between the encode finishing and the work below
     if (_cancelRequested) {
       try { File(output).deleteSync(); } catch (_) {}
@@ -492,7 +462,6 @@ class ExportService {
             'scale ${p.videoScale.toStringAsFixed(2)}',
         'layers: ${p.subtitles.length} text, ${p.stickers.length} sticker'
             '${p.logoPath == null ? '' : ', logo'}',
-        'encoder: ${_hwEncode == false ? 'cpu (hardware refused)' : 'hardware'}',
         '',
         tail,
       ].join('\n');

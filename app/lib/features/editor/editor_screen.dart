@@ -7,8 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderStack;
-import 'package:flutter/services.dart' show HapticFeedback, SystemUiOverlayStyle;
+import 'package:flutter/services.dart' show HapticFeedback, SystemChrome, SystemUiMode, SystemUiOverlayStyle;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -25,6 +24,7 @@ import '../../models/editor_state.dart';
 import '../../models/video_geometry.dart';
 import '../../models/video_look.dart';
 import 'filmstrip.dart';
+import 'handle_stack.dart';
 import 'timeline_panel.dart';
 import 'export_progress_screen.dart';
 import '../../services/brand_kit_service.dart';
@@ -87,6 +87,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Whether the video is playing, for the timeline, which runs under its
   /// fixed playhead while it is.
   final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
+  /// Full-screen preview: the canvas alone, black around it, with its own
+  /// play and exit controls. Client (2026-12-16) asked for this in place of
+  /// the play button beside the clock.
+  bool _fullPreview = false;
 
   /// Real frames for the base track. Empty until extraction finishes, which it
   /// does in the background.
@@ -491,7 +495,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// hands back to the decoder once it has arrived at the same place.
   final ValueNotifier<File?> _scrubFrame = ValueNotifier<File?>(null);
   Timer? _scrubSettle;
-  double _scrubTarget = 0;
   DateTime? _lastSeekAt;
   DateTime? _seekHoldUntil;
   Timer? _seekTail;
@@ -503,12 +506,16 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Playback respects the trim window: stop + rewind to trimStart at outEnd so the
   /// preview matches the exported cut (which is -ss trimStart -t outDuration).
+  DateTime? _lastPlayingAt;
+
   void _playbackTick() {
     final vc = _vc;
     final v = vc?.value;
     if (vc == null || v == null || !v.isInitialized) return;
     final pos = v.position.inMilliseconds;
     _playing.value = v.isPlaying;
+    final now = DateTime.now();
+    if (v.isPlaying) _lastPlayingAt = now;
     // While a scrub is in flight the finger is the truth, not the decoder.
     if (v.isPlaying ||
         _seekHoldUntil == null ||
@@ -524,7 +531,12 @@ class _EditorScreenState extends State<EditorScreen> {
         _endHandled = true;
       } else if (!_endHandled) {
         _endHandled = true;
-        vc.seekTo(Duration(milliseconds: _startMs));
+        // Only when playback ran out. A finger that takes the timeline to the
+        // end is looking at the end; rewinding showed it 0:00 instead.
+        final ranOut = _lastPlayingAt != null &&
+            now.difference(_lastPlayingAt!).inMilliseconds < 600 &&
+            (_seekHoldUntil == null || now.isAfter(_seekHoldUntil!));
+        if (ranOut) vc.seekTo(Duration(milliseconds: _startMs));
       }
     } else if (pos < _startMs - 60) {
       // Scrubbed/seeked before the window start → clamp forward.
@@ -536,6 +548,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    if (_fullPreview) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _autosaveTimer?.cancel();
     _seekTail?.cancel();
     _scrubSettle?.cancel();
@@ -697,6 +710,26 @@ class _EditorScreenState extends State<EditorScreen> {
   /// one selected first, which for a whole file sits at the end of the clip,
   /// so "style these 29 together" looked as if it did nothing (client,
   /// 2026-12-12). Called after every setState, so no control can forget.
+  /// Text is sized by its size, 1 to [_kMaxText], whatever size the layer
+  /// started at. The slider used to run the scale from 0.4x, so its lowest
+  /// size depended on the layer: 18 on one, 26 on the next (client,
+  /// 2026-12-16).
+  static const double _kMaxText = 400;
+  double _clampTextScale(SubtitleSegment s, double v) {
+    final f = math.max(1.0, s.fontSize);
+    return v.clamp(1 / f, math.max(1.0, _kMaxText / f)).toDouble();
+  }
+
+  void _setTextSize(SubtitleSegment s, double size) =>
+      s.scale = _clampTextScale(s, size.roundToDouble() / math.max(1.0, s.fontSize));
+
+  /// One press of A- or A+: a size at a time when small, about a twelfth
+  /// when large.
+  void _stepTextSize(SubtitleSegment s, int way) {
+    final z = s.effectiveSize;
+    _setTextSize(s, z + way * math.max(1.0, (z * 0.08).roundToDouble()));
+  }
+
   void _mirrorToMulti() {
     final lead = _selected;
     if (_multi.isEmpty || lead is! SubtitleSegment) {
@@ -716,6 +749,12 @@ class _EditorScreenState extends State<EditorScreen> {
         if (now[k] != before[k]) k: now[k],
     };
     if (changed.isEmpty) return;
+    // a size is the two together: sent alone, the scale would leave captions
+    // that started at different sizes at different sizes
+    if (changed.containsKey('sc') || changed.containsKey('fs')) {
+      changed['sc'] = now['sc'];
+      changed['fs'] = now['fs'];
+    }
     for (final o in _multi) {
       if (!identical(o, lead)) o.adoptStyle(changed);
     }
@@ -997,21 +1036,21 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(height: 16),
                 // Text SIZE slider (client-requested: length/size adjust). Drives the
                 // same scale as pinch; range matches the pinch clamp (0.4–4.0).
-                _fadeRowGeneric('Size', s.scale, 0.4, 4.0, (v) { snap(); setSheet(() { s.scale = v; setState(() {}); }); }, suffix: 'x'),
+                _fadeRowGeneric('Size', s.scale, 0.01, 4.0, (v) { snap(); setSheet(() { s.scale = v; setState(() {}); }); }, suffix: 'x'),
                 _fadeRowGeneric('Opacity', s.opacity, 0.1, 1.0, (v) { snap(); setSheet(() { s.opacity = v; setState(() {}); }); }, suffix: ''),
                 _fadeRowGeneric('Outline', s.strokeWidth, 0, 12, (v) { snap(); setSheet(() { s.strokeWidth = v; setState(() {}); }); }, suffix: 'px'),
                 _fadeRowGeneric('Letter spacing', s.letterSpacing, -3, 12, (v) { snap(); setSheet(() { s.letterSpacing = v; setState(() {}); }); }, suffix: 'px'),
-                _fadeRowGeneric('Line height', s.lineHeight, 0.8, 2.0, (v) { snap(); setSheet(() { s.lineHeight = v; setState(() {}); }); }, suffix: 'x'),
+                _fadeRowGeneric('Line gap', s.lineHeight, 0.6, 3.0, (v) { snap(); setSheet(() { s.lineHeight = v; setState(() {}); }); }, suffix: 'x'),
                 const SizedBox(height: 14),
                 // Exact numeric entry (feedback 5): size + X/Y position (%) + scale.
                 Row(children: [
-                  Expanded(child: _NumField(label: 'Size', value: s.fontSize, min: 8, max: 400, onChanged: (v) { snap(); setSheet(() { s.fontSize = v; setState(() {}); }); })),
+                  Expanded(child: _NumField(label: 'Size', value: s.fontSize, min: 1, max: 400, onChanged: (v) { snap(); setSheet(() { s.fontSize = v; setState(() {}); }); })),
                   const SizedBox(width: 10),
                   Expanded(child: _NumField(label: 'X %', value: s.dx * 100, min: 0, max: 100, onChanged: (v) { snap(); setSheet(() { s.dx = (v / 100).clamp(0.0, 1.0); setState(() {}); }); })),
                   const SizedBox(width: 10),
                   Expanded(child: _NumField(label: 'Y %', value: s.dy * 100, min: 0, max: 100, onChanged: (v) { snap(); setSheet(() { s.dy = (v / 100).clamp(0.0, 1.0); setState(() {}); }); })),
                   const SizedBox(width: 10),
-                  Expanded(child: _NumField(label: 'Scale', value: s.scale, min: 0.4, max: 4.0, decimals: 2, onChanged: (v) { snap(); setSheet(() { s.scale = v; setState(() {}); }); })),
+                  Expanded(child: _NumField(label: 'Scale', value: s.scale, min: 0.01, max: 4.0, decimals: 2, onChanged: (v) { snap(); setSheet(() { s.scale = v; setState(() {}); }); })),
                 ]),
                 const SizedBox(height: 14),
                 // Timing — the text appears only between Start and End (seconds).
@@ -1516,11 +1555,11 @@ class _EditorScreenState extends State<EditorScreen> {
             _chipDivider(),
             // size steppers (client asked for text size adjust while typing)
             _ghostChip(
-              onTap: () { if (s != null) setState(() => s.scale = (s.scale - 0.15).clamp(0.4, 4.0)); },
+              onTap: () { if (s != null) setState(() => _stepTextSize(s, -1)); },
               child: const Text('A−', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 13)),
             ),
             _ghostChip(
-              onTap: () { if (s != null) setState(() => s.scale = (s.scale + 0.15).clamp(0.4, 4.0)); },
+              onTap: () { if (s != null) setState(() => _stepTextSize(s, 1)); },
               child: const Text('A+', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 15)),
             ),
             _chipDivider(),
@@ -3468,12 +3507,13 @@ class _EditorScreenState extends State<EditorScreen> {
         // Back peels one layer of UI first (typing → panel/selection) and only
         // leaves the editor when nothing is open — the standard editor expectation.
         if (_typing) { _doneTyping(); return; }
+        if (_fullPreview) { _setFullPreview(false); return; }
         if (_selected != null) { setState(_deselect); return; }
         await _leave();
       },
       child: Scaffold(
       backgroundColor: _kBg,
-      appBar: AppBar(
+      appBar: _fullPreview ? null : AppBar(
         backgroundColor: _kBg,
         foregroundColor: EdColors.ink,
         elevation: 0,
@@ -3516,6 +3556,8 @@ class _EditorScreenState extends State<EditorScreen> {
           Expanded(child: SafeArea(top: false, bottom: false, child: RepaintBoundary(child: _canvas()))),
           if (_typing)
             _inlineTextEditor()
+          else if (_fullPreview)
+            RepaintBoundary(child: _fullBar())
           else
             // Compact control deck — playbar + timeline + the property panel. The
             // panel handles its own bottom (gesture) inset, so no extra padding here.
@@ -3694,8 +3736,6 @@ class _EditorScreenState extends State<EditorScreen> {
                           ),
                         ),
                       ),
-                    if (!v.isPlaying && _selected == null)
-                      const IgnorePointer(child: Center(child: GlassPlayButton(size: 58))),
                     // App watermark (a plan turns it off via the 'Mark' tool).
                     // Inset a tenth of the PICTURE from the picture's own
                     // edge: eight pixels from the frame put it on a letterbox
@@ -3743,7 +3783,7 @@ class _EditorScreenState extends State<EditorScreen> {
     return CenterInside(
       dx: s.dx,
       dy: s.dy,
-      child: _HandleStack(children: [
+      child: HandleStack(frame: Size(w, h), centre: Offset(s.dx * w, s.dy * h), inside: true, children: [
         Builder(builder: (box) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = s),
@@ -3773,7 +3813,7 @@ class _EditorScreenState extends State<EditorScreen> {
             _snapX = (s.dx - 0.5).abs() < 0.001;
             _snapY = (s.dy - 0.5).abs() < 0.001;
             _snapHaptic(_snapX, _snapY);
-            if (d.scale != 1.0) s.scale = (_gScale * d.scale).clamp(0.4, 4.0);
+            if (d.scale != 1.0) s.scale = _clampTextScale(s, _gScale * d.scale);
             if (d.rotation != 0) s.rotation = _snapAngle(_gRot + d.rotation);
             _mirrorToMulti();
             _hint = '${(s.scale * 100).round()}%   ${_deg(s.rotation)}°';
@@ -3799,13 +3839,13 @@ class _EditorScreenState extends State<EditorScreen> {
           }),
         )),
         if (selected && !s.locked) ...[
-          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
-          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.edit_rounded, () => _startTyping(s))),
-          Positioned(left: -19, bottom: -19, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
-          Positioned(right: -11, bottom: -11, child: _resizeHandle(s, w, h, rotate: true)),
+          Positioned(left: 0, top: 0, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(right: 0, top: 0, child: _cornerBtn(Icons.edit_rounded, () => _startTyping(s))),
+          Positioned(left: 0, bottom: 0, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
+          Positioned(right: 0, bottom: 0, child: _resizeHandle(s, w, h, rotate: true)),
         ],
         if (selected && s.locked)
-          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(s))),
+          Positioned(right: 0, top: 0, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(s))),
       ]),
     );
   }
@@ -3866,7 +3906,7 @@ class _EditorScreenState extends State<EditorScreen> {
         final ns = (_gScale * dist / _gDist).clamp(0.3, 5.0);
         final nr = rotate ? _snapAngle(_gRot + (math.atan2(f.dy - c.dy, f.dx - c.dx) - _gAngle)) : _gRot;
         if (target is SubtitleSegment) {
-          target.scale = ns;
+          target.scale = _clampTextScale(target, _gScale * dist / _gDist);
           target.rotation = nr;
         } else if (target is StickerOverlay) {
           target.scale = ns;
@@ -3878,11 +3918,14 @@ class _EditorScreenState extends State<EditorScreen> {
         _hint = '${(ns * 100).round()}%   ${_deg(nr)}°';
       }),
       onPanEnd: (_) => setState(() { _gestureSnapped = false; _hint = null; }),
-      child: Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: _kAccent, width: 2)),
-        child: Icon(rotate ? Icons.open_with : Icons.zoom_out_map, size: 13, color: _kAccent),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black, width: 1.4)),
+          child: Icon(rotate ? Icons.open_with : Icons.zoom_out_map, size: 13, color: Colors.black),
+        ),
       ),
     );
   }
@@ -3900,7 +3943,7 @@ class _EditorScreenState extends State<EditorScreen> {
       top: p.logoDy * h,
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
-        child: _HandleStack(children: [
+        child: HandleStack(frame: Size(w, h), centre: Offset(p.logoDx * w, p.logoDy * h), children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = 'logo'),
@@ -3943,11 +3986,11 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
         if (selected && !p.logoLocked) ...[
-          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
-          Positioned(right: -11, bottom: -11, child: _resizeHandle('logo', w, h, rotate: true)),
+          Positioned(left: 0, top: 0, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(right: 0, bottom: 0, child: _resizeHandle('logo', w, h, rotate: true)),
         ],
         if (selected && p.logoLocked)
-          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock('logo'))),
+          Positioned(right: 0, top: 0, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock('logo'))),
         ]),
       ),
     );
@@ -3962,7 +4005,7 @@ class _EditorScreenState extends State<EditorScreen> {
       top: st.dy * h,
       child: FractionalTranslation(
         translation: const Offset(-0.5, -0.5),
-        child: _HandleStack(children: [
+        child: HandleStack(frame: Size(w, h), centre: Offset(st.dx * w, st.dy * h), children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _selected = st),
@@ -4018,18 +4061,56 @@ class _EditorScreenState extends State<EditorScreen> {
           }),
         ),
         if (selected && !st.locked) ...[
-          Positioned(left: -19, top: -19, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
-          Positioned(left: -19, bottom: -19, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
-          Positioned(right: -11, bottom: -11, child: _resizeHandle(st, w, h, rotate: true)),
+          Positioned(left: 0, top: 0, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(left: 0, bottom: 0, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
+          Positioned(right: 0, bottom: 0, child: _resizeHandle(st, w, h, rotate: true)),
         ],
         if (selected && st.locked)
-          Positioned(right: -19, top: -19, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
+          Positioned(right: 0, top: 0, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
         ]),
       ),
     );
   }
 
   // ---------- transport row (play + timer, left) | action pills (right) ----------
+  void _setFullPreview(bool on) {
+    setState(() => _fullPreview = on);
+    SystemChrome.setEnabledSystemUIMode(on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+  }
+
+  String _playClock(VideoPlayerValue v) =>
+      '${_fmt(Duration(milliseconds: (v.position.inMilliseconds - _startMs).clamp(0, _endMs - _startMs)))} / ${_fmt(Duration(milliseconds: _endMs - _startMs))}';
+
+  /// The control strip in full-screen: play, the clock, and the way back out.
+  Widget _fullBar() {
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: _vc!,
+      builder: (context, v, _) {
+        final ended = v.position.inMilliseconds >= _endMs - 80 && !v.isPlaying;
+        return Container(
+          color: Colors.black,
+          padding: const EdgeInsets.fromLTRB(10, 4, 6, 8),
+          child: Row(children: [
+            GlassPlayButton(
+              playing: v.isPlaying,
+              size: 40,
+              icon: ended ? Icons.replay_rounded : null,
+              onTap: _togglePlay,
+            ),
+            const SizedBox(width: 10),
+            Text(_playClock(v), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w500, fontSize: 13, fontFamily: kSans, fontFeatures: [FontFeature.tabularFigures()])),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Exit full screen',
+              icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 26),
+              onPressed: () => _setFullPreview(false),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
   Widget _playbar() {
     return ValueListenableBuilder<VideoPlayerValue>(
       valueListenable: _vc!,
@@ -4039,6 +4120,9 @@ class _EditorScreenState extends State<EditorScreen> {
           color: _kBg,
           padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
           child: Row(children: [
+            // The only play button: the one over the picture hid what was being
+            // edited. Full screen sits beside it, and the clock is down with
+            // the time it counts (client, 2026-12-16).
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: GlassPlayButton(
@@ -4049,7 +4133,12 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             ),
             const SizedBox(width: 4),
-            Text('${_fmt(Duration(milliseconds: (v.position.inMilliseconds - _startMs).clamp(0, _endMs - _startMs)))} / ${_fmt(Duration(milliseconds: _endMs - _startMs))}', style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
+            IconButton(
+              tooltip: 'Full screen',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.fullscreen_rounded, color: EdColors.ink, size: 24),
+              onPressed: () => _setFullPreview(true),
+            ),
             const Spacer(),
             // Client §4: transport row carries Undo · Redo · Select · Delete.
             _actionIcon('Undo', Icons.undo_rounded, _undo.isEmpty ? null : _undoAction),
@@ -4083,7 +4172,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _actionIcon(String label, IconData icon, VoidCallback? onTap, {bool on = false, bool danger = false}) {
     final disabled = onTap == null;
     final fg = on
-        ? Colors.white
+        ? EdColors.onBrand
         : disabled
             ? EdColors.inkGhost
             : danger
@@ -4147,6 +4236,10 @@ class _EditorScreenState extends State<EditorScreen> {
       duration: dur,
       position: _posSec,
       playing: _playing,
+      clock: ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: _vc!,
+        builder: (context, v, _) => Text(_playClock(v), style: const TextStyle(color: EdColors.inkMuted, fontWeight: FontWeight.w500, fontSize: 12, fontFamily: kSans, fontFeatures: [FontFeature.tabularFigures()])),
+      ),
       // a swipe on the timeline is a scrub: stop, so the frame under the
       // playhead is the one being looked for
       onScrubStart: () {
@@ -4264,18 +4357,18 @@ class _EditorScreenState extends State<EditorScreen> {
   /// the player has actually arrived there.
   void _showScrubFrame(double t) {
     if (!_strip.isReady) return;
-    _scrubTarget = t;
     final f = _strip.frameAt(t);
     if (f != null) _scrubFrame.value = f;
     _scrubSettle?.cancel();
-    _scrubSettle = Timer.periodic(const Duration(milliseconds: 90), (timer) {
+    _scrubSettle = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       final v = _vc?.value;
       if (!mounted || v == null) { timer.cancel(); return; }
-      final arrived =
-          (v.position.inMilliseconds / 1000.0 - _scrubTarget).abs() < 0.2;
-      // Give up after a while rather than leave a still frame over a player
-      // that, for whatever reason, never reports the position asked for.
-      if (arrived || timer.tick > 18) {
+      // The player reports the position it was asked for at once, but goes on
+      // showing the old picture until the seek is decoded: up to a second on
+      // a Xiaomi 24108PCE2I. Taken down on the report, the strip's frame gave
+      // way to the old one before the right one came.
+      final arrived = timer.tick >= 12 && !v.isBuffering;
+      if (v.isPlaying || arrived || timer.tick > 30) {
         timer.cancel();
         _scrubFrame.value = null;
       }
@@ -4618,7 +4711,7 @@ class _EditorScreenState extends State<EditorScreen> {
       );
 
   // light slider row (dark text on the white deck)
-  Widget _lightSlider(String label, double value, double min, double max, ValueChanged<double> onChanged, {required String display, double labelW = 66}) => Row(children: [
+  Widget _lightSlider(String label, double value, double min, double max, ValueChanged<double> onChanged, {required String display, double labelW = 66, double? height}) => SizedBox(height: height, child: Row(children: [
         SizedBox(width: labelW, child: Text(label, style: const TextStyle(fontSize: 12, color: EdColors.inkMuted))),
         Expanded(
           child: SliderTheme(
@@ -4627,7 +4720,7 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
         SizedBox(width: 44, child: Text(display, textAlign: TextAlign.right, style: const TextStyle(fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()], fontSize: 11, color: EdColors.ink))),
-      ]);
+      ]));
 
   // A horizontal row of colour swatches (shadow / stroke / background fill).
   Widget _swatchRow(int current, ValueChanged<int> onPick, Color brand, Color line, {bool bg = false}) {
@@ -4705,7 +4798,16 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ]),
       const SizedBox(height: 6),
-      _lightSlider('Size', s.scale, 0.4, 4.0, (v) => setState(() { if (!_gestureSnapped) { _snapshot(); _gestureSnapped = true; } s.scale = v; }), display: '${(s.fontSize * s.scale).round()}', labelW: 36),
+      // Sizes run 1 to 400 on a square root, so one size at a time can be
+      // picked where it shows, among the small ones.
+      _lightSlider('Size', math.sqrt(s.effectiveSize), 1, math.sqrt(_kMaxText), (v) => setState(() {
+        if (!_gestureSnapped) { _snapshot(); _gestureSnapped = true; }
+        _setTextSize(s, v * v);
+      }), display: '${s.effectiveSize.round()}', labelW: 58, height: 29),
+      _lightSlider('Line gap', s.lineHeight, 0.6, 3.0, (v) => setState(() {
+        if (!_gestureSnapped) { _snapshot(); _gestureSnapped = true; }
+        s.lineHeight = v;
+      }), display: s.lineHeight.toStringAsFixed(2), labelW: 58, height: 29),
     ]);
   }
 
@@ -4798,7 +4900,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _lightSlider('Rotate', s.rotation * 180 / math.pi, -180, 180, (v) => setState(() { snap(); s.rotation = v * math.pi / 180; }), display: '${(s.rotation * 180 / math.pi).round()}°'),
       _lightSlider('Opacity', s.opacity, 0.1, 1.0, (v) => setState(() { snap(); s.opacity = v; }), display: '${(s.opacity * 100).round()}%'),
       _lightSlider('Letter', s.letterSpacing, -3, 12, (v) => setState(() { snap(); s.letterSpacing = v; }), display: s.letterSpacing.toStringAsFixed(1)),
-      _lightSlider('Line', s.lineHeight, 0.8, 2.0, (v) => setState(() { snap(); s.lineHeight = v; }), display: s.lineHeight.toStringAsFixed(2)),
+      _lightSlider('Line gap', s.lineHeight, 0.6, 3.0, (v) => setState(() { snap(); s.lineHeight = v; }), display: s.lineHeight.toStringAsFixed(2)),
     ]);
   }
 
@@ -4839,7 +4941,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ]);
       }),
       const SizedBox(height: 12),
-      _lightSlider('Scale', s.scale, 0.4, 4.0, (v) => setState(() { snap(); s.scale = v; }), display: '${(s.scale * 100).round()}%'),
+      _lightSlider('Scale', s.scale, 0.01, 4.0, (v) => setState(() { snap(); s.scale = _clampTextScale(s, v); }), display: '${(s.scale * 100).round()}%'),
       const SizedBox(height: 8),
       const Text('Position and scale only. Colour, shadow, stroke, motion & fine typography live in the Styling tab.',
           style: TextStyle(fontSize: 11, color: EdColors.inkFaint, height: 1.3)),
@@ -4888,7 +4990,7 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         );
     return Row(children: [
-      SizedBox(width: 40, child: Text('Line', style: TextStyle(fontSize: 12, color: mut))),
+      SizedBox(width: 40, child: Text('Track', style: TextStyle(fontSize: 12, color: mut))),
       Expanded(
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -5367,6 +5469,22 @@ class _HexColorFieldState extends State<_HexColorField> {
   }
 }
 
+/// Closing the keyboard with Back leaves a text field focused, so a typed
+/// number used to sit there unapplied. This drops the focus when the keyboard
+/// goes away, which is what applies it.
+mixin _ApplyOnKeyboardClose<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
+  FocusNode get numFocus;
+  double _keyboard = 0;
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final now = View.of(context).viewInsets.bottom;
+    if (_keyboard > 0 && now == 0 && numFocus.hasFocus) numFocus.unfocus();
+    _keyboard = now;
+  }
+}
+
 /// A compact numeric entry field for the editor (exact size / X / Y / scale).
 /// Holds its own controller so typing is stable; commits on submit or focus loss.
 class _NumField extends StatefulWidget {
@@ -5380,7 +5498,9 @@ class _NumField extends StatefulWidget {
   State<_NumField> createState() => _NumFieldState();
 }
 
-class _NumFieldState extends State<_NumField> {
+class _NumFieldState extends State<_NumField> with WidgetsBindingObserver, _ApplyOnKeyboardClose {
+  @override
+  FocusNode get numFocus => _f;
   late final TextEditingController _c;
   late final FocusNode _f;
 
@@ -5389,6 +5509,7 @@ class _NumFieldState extends State<_NumField> {
     super.initState();
     _c = TextEditingController(text: _fmt(widget.value));
     _f = FocusNode()..addListener(() { if (!_f.hasFocus) _commit(); });
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
@@ -5401,6 +5522,8 @@ class _NumFieldState extends State<_NumField> {
   String _fmt(double v) => widget.decimals == 0 ? v.round().toString() : v.toStringAsFixed(widget.decimals);
 
   void _commit() {
+    // Nothing typed: no edit, and no undo step.
+    if (_c.text.trim() == _fmt(widget.value)) return;
     final v = double.tryParse(_c.text.trim());
     if (v != null) {
       final clamped = v.clamp(widget.min, widget.max);
@@ -5413,6 +5536,7 @@ class _NumFieldState extends State<_NumField> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _c.dispose();
     _f.dispose();
     super.dispose();
@@ -5457,7 +5581,9 @@ class _NumFieldLight extends StatefulWidget {
   State<_NumFieldLight> createState() => _NumFieldLightState();
 }
 
-class _NumFieldLightState extends State<_NumFieldLight> {
+class _NumFieldLightState extends State<_NumFieldLight> with WidgetsBindingObserver, _ApplyOnKeyboardClose {
+  @override
+  FocusNode get numFocus => _f;
   late final TextEditingController _c;
   late final FocusNode _f;
   @override
@@ -5465,6 +5591,7 @@ class _NumFieldLightState extends State<_NumFieldLight> {
     super.initState();
     _c = TextEditingController(text: _fmt(widget.value));
     _f = FocusNode()..addListener(() { if (!_f.hasFocus) _commit(); });
+    WidgetsBinding.instance.addObserver(this);
   }
   @override
   void didUpdateWidget(covariant _NumFieldLight old) {
@@ -5473,12 +5600,14 @@ class _NumFieldLightState extends State<_NumFieldLight> {
   }
   String _fmt(double v) => widget.decimals == 0 ? v.round().toString() : v.toStringAsFixed(widget.decimals);
   void _commit() {
+    // Nothing typed: no edit, and no undo step.
+    if (_c.text.trim() == _fmt(widget.value)) return;
     final v = double.tryParse(_c.text.trim());
     if (v != null) { final cl = v.clamp(widget.min, widget.max); widget.onChanged(cl); _c.text = _fmt(cl); }
     else { _c.text = _fmt(widget.value); }
   }
   @override
-  void dispose() { _c.dispose(); _f.dispose(); super.dispose(); }
+  void dispose() { WidgetsBinding.instance.removeObserver(this); _c.dispose(); _f.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -5504,33 +5633,3 @@ class _NumFieldLightState extends State<_NumFieldLight> {
   }
 }
 
-/// A layer's box with its handles hanging off the corners.
-///
-/// The handles sit half outside the layer so they never cover what they edit,
-/// and a plain Stack refuses every touch outside its own size: only the quarter
-/// of each button inside the box answered, and a finger mostly landed on the
-/// other three. The layout is a Stack's exactly - growing the box instead would
-/// move the layer on screen and part it from where the export puts it.
-class _HandleStack extends Stack {
-  const _HandleStack({required super.children}) : super(clipBehavior: Clip.none);
-
-  @override
-  RenderStack createRenderObject(BuildContext context) => _RenderHandleStack(
-        alignment: alignment,
-        textDirection: textDirection ?? Directionality.maybeOf(context),
-        fit: fit,
-      );
-}
-
-class _RenderHandleStack extends RenderStack {
-  _RenderHandleStack({super.alignment, super.textDirection, super.fit}) : super(clipBehavior: Clip.none);
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (hitTestChildren(result, position: position)) {
-      result.add(BoxHitTestEntry(this, position));
-      return true;
-    }
-    return false;
-  }
-}

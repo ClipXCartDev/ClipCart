@@ -102,7 +102,18 @@ void main() {
     // fingers 80 apart spread to 240: three times the zoom, so the minute
     // of clip is three times as wide
     final w = t.getSize(find.descendant(of: find.byType(Scrollable), matching: find.byType(SizedBox)).first).width;
-    expect(w - 2 * (400 - 46) / 2, closeTo(TimelineScale(1.8).contentWidth(60), 2));
+    expect(w - 400, closeTo(TimelineScale(1.8).contentWidth(60), 2));
     expect(seeks, isEmpty, reason: 'a pinch is not a scrub');
+  });
+
+  testWidgets('the lane icons move with the layers', (t) async {
+    await pump(t);
+    final icon = find.byIcon(Icons.movie_outlined);
+    final x0 = t.getCenter(icon).dx;
+    expect(x0, lessThan(200), reason: 'just before the start of the clip');
+    expect(x0, greaterThan(150));
+    pos.value = 2;
+    await t.pump();
+    expect(x0 - t.getCenter(icon).dx, closeTo(TimelineScale(0.6).xOf(2), 1));
   });
 }

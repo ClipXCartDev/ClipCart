@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/editor_state.dart';
-import '../widgets/layer_view.dart' show TextBoxMetrics;
+import '../widgets/layer_view.dart' show TextBoxMetrics, layerFont;
 
 /// Renders a styled subtitle to a transparent PNG at video-pixel size, so the
 /// export can overlay it rotated/scaled like any image (drawtext can't rotate).
@@ -30,7 +30,7 @@ class TextRenderService {
   /// export keeps that box on the frame.
   static Future<({String path, double boxW, double boxH})> renderToPng(SubtitleSegment s, int index,
       {double? frameWidth}) async {
-    final size = s.effectiveSize.clamp(8.0, 400.0);
+    final size = math.max(0.5, s.effectiveSize);
     final text = s.text.isEmpty ? 'Text' : s.text;
     // Parametric drop shadow (client §5). Offset by distance/angle, softened by
     // blur, at the user's colour+opacity. Painted as its own pass below so it
@@ -53,7 +53,7 @@ class TextRenderService {
       shadowExtent = dist.abs() + blurR * 3;
     }
     final style = TextStyle(
-      fontFamily: s.fontFamily,
+      fontFamily: layerFont(s),
       color: Color(s.color),
       fontSize: size,
       fontWeight: s.bold ? FontWeight.w800 : FontWeight.w500,
