@@ -519,6 +519,21 @@ double math_sin(double x) {
 /// An image/emoji sticker layer — positioned/scaled/rotated/time-gated, composited
 /// on export exactly like the logo (transparent PNG overlay). [emoji] is set when
 /// created from the emoji picker (rendered to a PNG at export/preview time via [path]).
+/// Paint order for the layers over the video: blur boxes and pictures first,
+/// then text, logo and emoji, each group by z; ties keep their list order.
+/// The preview and the export both use it, so they cannot disagree.
+void sortLayers<T>(List<T> items, bool Function(T) underText, double Function(T) z) {
+  final order = List<int>.generate(items.length, (i) => i);
+  order.sort((a, b) {
+    final ua = underText(items[a]), ub = underText(items[b]);
+    if (ua != ub) return ua ? -1 : 1;
+    final c = z(items[a]).compareTo(z(items[b]));
+    return c != 0 ? c : a.compareTo(b);
+  });
+  final sorted = [for (final i in order) items[i]];
+  items..clear()..addAll(sorted);
+}
+
 class StickerOverlay {
   StickerOverlay({
     required this.path,
@@ -546,6 +561,9 @@ class StickerOverlay {
   double blur;
   double boxH;
   bool get isBlur => blur > 0;
+  /// A blur box or a picture always sits under the text: a sticker that hid
+  /// the subtitles was the client's complaint (2026-12-22). Emoji ride on top.
+  bool get underText => isBlur || emoji == null;
   double get boxW => baseWidthFrac * scale;
 
   /// Strength as a Gaussian sigma, in parts of the box's own width. One

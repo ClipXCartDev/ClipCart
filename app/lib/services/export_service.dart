@@ -297,7 +297,9 @@ class ExportService {
       for (var i = 0; i < texts.length; i++) {'z': texts[i].z, 'kind': 'text', 'ii': textIdx[i], 'seg': texts[i], 'box': textBoxes[i]},
       for (var i = 0; i < stickers.length; i++) {'z': stickers[i].z, 'kind': 'sticker', 'ii': stickerIdx[i], 'stk': stickers[i]},
       for (final b in blurs) {'z': b.z, 'kind': 'blur', 'ii': -1, 'stk': b},
-    ]..sort((a, b) => (a['z'] as double).compareTo(b['z'] as double));
+    ];
+    // the same order as the preview: blur boxes and pictures under the text
+    sortLayers<Map<String, dynamic>>(ovs, (o) => o['stk'] is StickerOverlay && (o['stk'] as StickerOverlay).underText, (o) => o['z'] as double);
 
     // Filtergraph (no spaces; commas inside filter args escaped as \,).
     // The look grades the VIDEO only. It goes before the geometry, so the

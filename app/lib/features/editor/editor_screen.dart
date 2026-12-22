@@ -29,6 +29,7 @@ import 'full_seek_bar.dart';
 import 'handle_stack.dart';
 import 'timeline_panel.dart';
 import 'export_progress_screen.dart';
+import 'export_player.dart';
 import '../../services/brand_kit_service.dart';
 import '../../services/billing_service.dart';
 import '../../services/catalog_service.dart';
@@ -683,12 +684,23 @@ class _EditorScreenState extends State<EditorScreen> {
   // ---------- subtitle ops (inline, CapCut-style — video stays visible) ----------
   /// Just under the lowest text layer (or on top when there is no text).
   double _belowTextZ() {
-    double? m = _project!.logoPath != null ? _project!.logoZ : null;
+    // under every text layer, over the pictures and blur boxes already there
+    double? hi = _project!.logoPath != null ? _project!.logoZ : null;
     for (final s in _project!.subtitles) {
-      if (m == null || s.z < m) m = s.z;
+      if (hi == null || s.z < hi) hi = s.z;
     }
-    return m == null ? _topZ() : m - 1;
+    double? lo;
+    for (final s in _project!.stickers) {
+      if (s.underText && (lo == null || s.z > lo)) lo = s.z;
+    }
+    if (hi == null) return lo == null ? _topZ() : lo + 1;
+    if (lo == null || lo >= hi) return hi - 1;
+    return (lo + hi) / 2;
   }
+
+  /// Where a new or copied sticker goes: a blur box or a picture under the
+  /// text, an emoji on top.
+  double _zFor(StickerOverlay s) => s.underText ? _belowTextZ() : _topZ();
 
   double _topZ() {
     var m = _project!.logoPath != null ? _project!.logoZ : 0.0;
@@ -2215,7 +2227,7 @@ class _EditorScreenState extends State<EditorScreen> {
       final s = (_selected as StickerOverlay).copy();
       s.dx = (s.dx + 0.05).clamp(0.05, 0.95);
       s.dy = (s.dy + 0.05).clamp(0.05, 0.95);
-      s.z = _topZ();
+      s.z = _zFor(s);
       setState(() {
         _project!.stickers.add(s);
         _selected = s;
@@ -2610,7 +2622,7 @@ class _EditorScreenState extends State<EditorScreen> {
       final s = it.copy();
       s.dx = (s.dx + 0.05).clamp(0.05, 0.95);
       s.dy = (s.dy + 0.05).clamp(0.05, 0.95);
-      s.z = _topZ();
+      s.z = _zFor(s);
       setState(() { _project!.stickers.add(s); _selected = s; });
     }
     // logo is a single instance in this model — not duplicable.
@@ -2709,7 +2721,7 @@ class _EditorScreenState extends State<EditorScreen> {
         stk.end = t;
         right.start = t;
         right.end = end;
-        right.z = _topZ();
+        right.z = _zFor(right);
         _project!.stickers.add(right);
         _selected = right;
       });
@@ -2766,6 +2778,113 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// A box that blurs the video under it: for the scene that has to be
   /// hidden, with the subtitles left readable on top (client, 2026-12-22).
+  /// The part of the clip that is exported, in clip seconds.
+  (double, double) get _clipWindow {
+    final p = _project!;
+    final dz = _duration > 0 ? _duration : p.duration;
+    final a = p.trimStart.clamp(0.0, dz).toDouble();
+    final b = (p.trimEnd ?? dz).clamp(a, dz).toDouble();
+    return (a, b);
+  }
+
+  bool _coversClip(StickerOverlay st) {
+    final (a, b) = _clipWindow;
+    return b > a && st.start <= a + 0.05 && st.end >= b - 0.05;
+  }
+
+  /// Sets when a layer shows. [full]: the whole clip. [fromHere]: from the
+  /// playhead to the end, or for [seconds] from the playhead. Never shorter
+  /// than half a second, never outside the clip.
+  void _setLayerTime(StickerOverlay st, {bool full = false, bool fromHere = false, double? seconds}) {
+    final (a, b) = _clipWindow;
+    if (b - a < 0.5) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The clip is too short to time this.')));
+      return;
+    }
+    double s0, e0;
+    if (full) {
+      s0 = a;
+      e0 = b;
+    } else {
+      s0 = _t.clamp(a, b - 0.5).toDouble();
+      e0 = seconds == null ? b : (s0 + seconds).clamp(s0 + 0.5, b).toDouble();
+      if (seconds != null && e0 - s0 < seconds && s0 > a) {
+        // near the end: keep the length asked for by starting earlier
+        s0 = (e0 - seconds).clamp(a, e0 - 0.5).toDouble();
+      }
+    }
+    if ((st.start - s0).abs() < 0.01 && (st.end - e0).abs() < 0.01) return;
+    _mutate(() {
+      st.start = s0;
+      st.end = e0;
+    });
+  }
+
+  String _clockOf(double sec) {
+    final ds = (sec * 10).round();
+    final m = ds ~/ 600, s = (ds % 600) / 10;
+    return '$m:${s.toStringAsFixed(1).padLeft(4, '0')}';
+  }
+
+  /// When a blur box shows: one-touch choices, then exact start and end.
+  Future<void> _openLayerTime(StickerOverlay st) async {
+    var snapped = false;
+    void snap() { if (!snapped) { _snapshot(); snapped = true; } }
+    final (a, b) = _clipWindow;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: EdColors.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => StatefulBuilder(builder: (context, setSheet) {
+        Widget chip(String label, VoidCallback onTap, {bool on = false}) => ChoiceChip(
+              label: Text(label),
+              selected: on,
+              onSelected: (_) { onTap(); setSheet(() {}); },
+              labelStyle: TextStyle(color: on ? EdColors.onBrand : EdColors.ink, fontSize: 13, fontWeight: FontWeight.w600),
+              selectedColor: _kAccent,
+              backgroundColor: EdColors.surface,
+              showCheckmark: false,
+              side: BorderSide.none,
+            );
+        final len = st.end.clamp(a, b) - st.start.clamp(a, b);
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(18, 10, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Center(child: _Grabber()),
+              const Text('Blur time', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+              const SizedBox(height: 4),
+              Text('Shows ${_clockOf(st.start.clamp(a, b))} - ${_clockOf(st.end.clamp(a, b))} (${len.toStringAsFixed(1)} s)',
+                  style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()])),
+              const SizedBox(height: 14),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                chip('Full clip', () => _setLayerTime(st, full: true), on: _coversClip(st)),
+                chip('From here to end', () => _setLayerTime(st, fromHere: true)),
+                for (final n in const [3, 5, 10]) chip('$n s from here', () => _setLayerTime(st, fromHere: true, seconds: n.toDouble())),
+              ]),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(child: _NumField(key: ValueKey('ls${st.start}'), label: 'Start (s)', value: st.start.clamp(a, b), min: a, max: b, decimals: 1, onChanged: (v) {
+                  snap();
+                  setSheet(() { st.start = v.clamp(a, st.end - 0.5).toDouble(); setState(() {}); });
+                })),
+                const SizedBox(width: 10),
+                Expanded(child: _NumField(key: ValueKey('le${st.end}'), label: 'End (s)', value: st.end.clamp(a, b), min: a, max: b, decimals: 1, onChanged: (v) {
+                  snap();
+                  setSheet(() { st.end = v.clamp(st.start + 0.5, b).toDouble(); setState(() {}); });
+                })),
+              ]),
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', icon: Icons.check, onPressed: () => Navigator.pop(context))),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (mounted) setState(() {});
+  }
+
   void _addBlur() {
     _snapshot();
     final dz = _duration;
@@ -3280,6 +3399,20 @@ class _EditorScreenState extends State<EditorScreen> {
             style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4),
           ),
           const SizedBox(height: 16),
+          // watch it before sending it anywhere
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => ExportPlayer.open(ctx, res.path),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Play video'),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: EdColors.ink,
+                  side: const BorderSide(color: EdColors.lineStrong),
+                  padding: const EdgeInsets.symmetric(vertical: 14)),
+            ),
+          ),
+          const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: PrimaryButton(
@@ -3659,11 +3792,14 @@ class _EditorScreenState extends State<EditorScreen> {
                 // turn it was (client, 2026-12-22).
                 final subs = _project!.subtitles.where((s) => !s.hidden && ((!v.isPlaying && identical(_selected, s)) || (t >= s.start && t <= s.end)));
                 final stks = _project!.stickers.where((s) => !s.hidden && ((!v.isPlaying && identical(_selected, s)) || (t >= s.start && t <= s.end)));
-                final overlays = <MapEntry<double, Widget>>[
-                  for (final s in subs) MapEntry(s.z, _subOverlay(s, w, h, scale, t)),
-                  for (final s in stks) MapEntry(s.z, _stickerOverlay(s, w, h, t)),
-                  if (_project!.logoPath != null && !_project!.logoHidden) MapEntry(_project!.logoZ, _logoOverlay(w, h)),
-                ]..sort((a, b) => a.key.compareTo(b.key));
+                // blur boxes and pictures stay under the text whatever their z
+                // (old drafts, a reordered layer); the export orders the same way
+                final overlays = <(bool, double, Widget)>[
+                  for (final s in subs) (false, s.z, _subOverlay(s, w, h, scale, t)),
+                  for (final s in stks) (s.underText, s.z, _stickerOverlay(s, w, h, t)),
+                  if (_project!.logoPath != null && !_project!.logoHidden) (false, _project!.logoZ, _logoOverlay(w, h)),
+                ];
+                sortLayers(overlays, (e) => e.$1, (e) => e.$2);
                 return Stack(
                   key: _canvasKey,
                   fit: StackFit.expand,
@@ -3771,7 +3907,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       ),
                       ),
                     ),
-                    ...overlays.map((e) => e.value),
+                    ...overlays.map((e) => e.$3),
                     if (_snapX) Positioned(left: w / 2 - 0.5, top: 0, bottom: 0, child: const IgnorePointer(child: SizedBox(width: 1, child: ColoredBox(color: Color(0x880E9E6E))))),
                     if (_snapY) Positioned(top: h / 2 - 0.5, left: 0, right: 0, child: const IgnorePointer(child: SizedBox(height: 1, child: ColoredBox(color: Color(0x880E9E6E))))),
                     if (_hint != null)
@@ -4709,6 +4845,9 @@ class _EditorScreenState extends State<EditorScreen> {
         _tool(Icons.blur_linear_rounded, 'Soft', () => _mutate(() => st.blur = 0.3), active: st.blur < 0.45),
         _tool(Icons.blur_on_rounded, 'Medium', () => _mutate(() => st.blur = 0.6), active: st.blur >= 0.45 && st.blur < 0.8),
         _tool(Icons.blur_circular_rounded, 'Strong', () => _mutate(() => st.blur = 1.0), active: st.blur >= 0.8),
+        // one touch: the blur over the whole clip, no dragging its timeline
+        _tool(Icons.all_inclusive_rounded, 'Full clip', () => _setLayerTime(st, full: true), active: _coversClip(st)),
+        _tool(Icons.schedule_rounded, 'Time', () => _openLayerTime(st)),
         _tool(Icons.copy, 'Copy', _duplicateSelected),
         _tool(Icons.delete_outline, 'Delete', _deleteSelected, danger: true),
       ]);
@@ -5800,7 +5939,7 @@ mixin _ApplyOnKeyboardClose<T extends StatefulWidget> on State<T>, WidgetsBindin
 /// A compact numeric entry field for the editor (exact size / X / Y / scale).
 /// Holds its own controller so typing is stable; commits on submit or focus loss.
 class _NumField extends StatefulWidget {
-  const _NumField({required this.label, required this.value, required this.min, required this.max, required this.onChanged, this.decimals = 0});
+  const _NumField({super.key, required this.label, required this.value, required this.min, required this.max, required this.onChanged, this.decimals = 0});
   final String label;
   final double value, min, max;
   final int decimals;
@@ -5833,6 +5972,12 @@ class _NumFieldState extends State<_NumField> with WidgetsBindingObserver, _Appl
 
   String _fmt(double v) => widget.decimals == 0 ? v.round().toString() : v.toStringAsFixed(widget.decimals);
 
+  // Show what the editor actually kept: it may hold the value tighter than
+  // min/max (an end before its start), and the typed number must not stay.
+  void _showKept() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _c.text = _fmt(widget.value);
+      });
+
   void _commit() {
     // Nothing typed: no edit, and no undo step.
     if (_c.text.trim() == _fmt(widget.value)) return;
@@ -5841,6 +5986,7 @@ class _NumFieldState extends State<_NumField> with WidgetsBindingObserver, _Appl
       final clamped = v.clamp(widget.min, widget.max);
       widget.onChanged(clamped);
       _c.text = _fmt(clamped);
+      _showKept();
     } else {
       _c.text = _fmt(widget.value);
     }
@@ -5911,11 +6057,17 @@ class _NumFieldLightState extends State<_NumFieldLight> with WidgetsBindingObser
     if (!_f.hasFocus && (widget.value - old.value).abs() > 0.001) _c.text = _fmt(widget.value);
   }
   String _fmt(double v) => widget.decimals == 0 ? v.round().toString() : v.toStringAsFixed(widget.decimals);
+  // Show what the editor actually kept: it may hold the value tighter than
+  // min/max (an end before its start), and the typed number must not stay.
+  void _showKept() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _c.text = _fmt(widget.value);
+      });
+
   void _commit() {
     // Nothing typed: no edit, and no undo step.
     if (_c.text.trim() == _fmt(widget.value)) return;
     final v = double.tryParse(_c.text.trim());
-    if (v != null) { final cl = v.clamp(widget.min, widget.max); widget.onChanged(cl); _c.text = _fmt(cl); }
+    if (v != null) { final cl = v.clamp(widget.min, widget.max); widget.onChanged(cl); _c.text = _fmt(cl); _showKept(); }
     else { _c.text = _fmt(widget.value); }
   }
   @override
