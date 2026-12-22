@@ -536,9 +536,23 @@ class StickerOverlay {
     this.baseWidthFrac = 0.22,
     this.anim = OverlayAnim.none,
     this.locked = false,
+    this.blur = 0,
+    this.boxH = 0.2,
   });
 
-  String path; // transparent PNG on disk
+  /// A blur box rather than a picture: how strong, 0 for a picture.
+  /// Its width is [boxW] of the frame's width and its height [boxH] of the
+  /// frame's height; it blurs whatever is under it and nothing above.
+  double blur;
+  double boxH;
+  bool get isBlur => blur > 0;
+  double get boxW => baseWidthFrac * scale;
+
+  /// Strength as a Gaussian sigma, in parts of the box's own width. One
+  /// number shared by the preview and the export, so both blur alike.
+  static double blurSigmaFrac(double strength) => 0.03 + 0.09 * strength;
+
+  String path; // transparent PNG on disk ('' for a blur box)
   String? emoji; // source emoji, if any
   double start, end; // seconds visible window
   double dx, dy; // 0..1 center
@@ -565,12 +579,14 @@ class StickerOverlay {
 
   StickerOverlay copy() => StickerOverlay(
         path: path, emoji: emoji, start: start, end: end, dx: dx, dy: dy,
-        scale: scale, rotation: rotation, z: z, hidden: hidden, fadeIn: fadeIn, fadeOut: fadeOut, baseWidthFrac: baseWidthFrac, anim: anim, locked: locked,
+        scale: scale, rotation: rotation, z: z, hidden: hidden, fadeIn: fadeIn, fadeOut: fadeOut, baseWidthFrac: baseWidthFrac, anim: anim, locked: locked, blur: blur, boxH: boxH,
       );
 
   Map<String, dynamic> toJson() => {
         'p': path, 'em': emoji, 's': start, 'e': end, 'dx': dx, 'dy': dy,
         'sc': scale, 'rot': rotation, 'z': z, 'hid': hidden, 'fi': fadeIn, 'fo': fadeOut, 'bw': baseWidthFrac, 'an': anim.index, 'lk': locked,
+        if (blur > 0) 'bl': blur,
+        if (blur > 0) 'bh': boxH,
       };
 
   factory StickerOverlay.fromJson(Map<String, dynamic> j) => StickerOverlay(
@@ -583,6 +599,8 @@ class StickerOverlay {
         baseWidthFrac: (j['bw'] as num?)?.toDouble() ?? 0.22,
         anim: OverlayAnim.values[(j['an'] as int?) ?? 0],
         locked: (j['lk'] as bool?) ?? false,
+        blur: (j['bl'] as num?)?.toDouble() ?? 0,
+        boxH: (j['bh'] as num?)?.toDouble() ?? 0.2,
       );
 }
 

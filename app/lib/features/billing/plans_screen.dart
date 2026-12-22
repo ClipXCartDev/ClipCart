@@ -893,7 +893,7 @@ class PaidScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeUntil = _fmtDate(DateTime.now().add(const Duration(days: 30)));
-    final credits = plan.exportLimit ?? 30;
+    final credits = plan.exportLimit == null ? 'Unlimited' : '${plan.exportLimit}';
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(

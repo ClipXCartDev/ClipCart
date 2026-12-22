@@ -201,8 +201,9 @@ def edit_state(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Where this customer stands with this clip: not charged yet / paid and in
-    progress / exported (final). Drives the player's Edit / Continue / View button."""
+    """Where this customer stands with this clip: not charged yet / paid /
+    exported at least once. Drives the player's Edit / Continue / Edit again
+    button. An exported clip stays editable (client, 2026-12-22)."""
     return _edit_state(db, user, _approved_clip(db, clip_id))
 
 
@@ -242,8 +243,8 @@ def finalize_edit(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Mark the paid edit as exported: the clip is now final for this customer
-    (no re-edit, no second draft). Idempotent."""
+    """Note the first export of the paid edit. It does not close the clip: the
+    customer can edit and export it again without another credit. Idempotent."""
     clip = _approved_clip(db, clip_id)
     paid = paid_edit(db, user, clip, current_subscription(db, user))
     if paid is None:

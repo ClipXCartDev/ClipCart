@@ -123,5 +123,5 @@ class Download(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
     )
-    # set when the customer exports the edit -- the clip is then final for them
+    # first export of the paid edit; the clip stays editable after it
     exported_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

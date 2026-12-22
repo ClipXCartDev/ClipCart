@@ -115,14 +115,15 @@ class CatalogService {
   }
 
   /// Where the signed-in customer stands with this clip:
-  /// `charged` (credit already spent → reopening is free), `exported` (final),
+  /// `charged` (credit already spent → reopening is free), `exported` (exported at least once; still editable),
   /// `credits_left` (null = unlimited), `subscribed`.
   Future<Map<String, dynamic>> editState(String clipId) async {
     final r = await api.dio.get('/clips/$clipId/edit-state');
     return Map<String, dynamic>.from(r.data as Map);
   }
 
-  /// Mark the paid edit as exported — the clip is final for this customer.
+  /// Note that the paid edit was exported. The clip stays editable: it can be
+  /// changed and exported again without another credit.
   /// Idempotent. Throws DioException 409 if the clip was never opened.
   Future<Map<String, dynamic>> finalizeExport(String clipId) async {
     final r = await api.dio.post('/clips/$clipId/finalize');

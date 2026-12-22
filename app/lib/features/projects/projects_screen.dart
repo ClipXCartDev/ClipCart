@@ -105,7 +105,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          const ScreenHeader(title: 'Editor', subtitle: 'Your edits that are saved but not exported yet.'),
+          const ScreenHeader(title: 'Editor', subtitle: 'Your saved edits. Open one to change it or export again.'),
           Expanded(child: list),
         ]),
       ),
@@ -140,7 +140,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     itemBuilder: (context, i) {
                       if (i == projects.length) {
                         return const InfoPanel(
-                          'Each clip appears once. When you export it, it moves to My Clips.',
+                          'Each clip appears once. Exported videos are in My Clips, and the edit stays here.',
                         );
                       }
                       return _projectCard(projects[i]);

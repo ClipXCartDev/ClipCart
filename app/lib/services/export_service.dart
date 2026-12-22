@@ -241,7 +241,8 @@ class ExportService {
       textBoxes.add((r.boxW, r.boxH));
     }
     final hasLogo = p.logoPath != null && !p.logoHidden && File(p.logoPath!).existsSync();
-    final stickers = p.stickers.where((s) => !s.hidden && inWindow(s.start, s.end) && File(s.path).existsSync()).toList();
+    final stickers = p.stickers.where((s) => !s.hidden && !s.isBlur && inWindow(s.start, s.end) && File(s.path).existsSync()).toList();
+    final blurs = p.stickers.where((s) => !s.hidden && s.isBlur && inWindow(s.start, s.end)).toList();
 
     // Where the video sits in the frame is resolved by VideoGeometry, which the
     // editor preview reads from as well. The preview and this filtergraph cannot
@@ -295,6 +296,7 @@ class ExportService {
       if (hasLogo) {'z': p.logoZ, 'kind': 'logo', 'ii': logoIdx},
       for (var i = 0; i < texts.length; i++) {'z': texts[i].z, 'kind': 'text', 'ii': textIdx[i], 'seg': texts[i], 'box': textBoxes[i]},
       for (var i = 0; i < stickers.length; i++) {'z': stickers[i].z, 'kind': 'sticker', 'ii': stickerIdx[i], 'stk': stickers[i]},
+      for (final b in blurs) {'z': b.z, 'kind': 'blur', 'ii': -1, 'stk': b},
     ]..sort((a, b) => (a['z'] as double).compareTo(b['z'] as double));
 
     // Filtergraph (no spaces; commas inside filter args escaped as \,).
@@ -323,6 +325,25 @@ class ExportService {
         fc.write("[$ii:v][ref$k]scale=w='rw*${_f(0.18 * p.logoScale * cropScaleW)}':h=-1[lg$k];");
         fc.write('[lg$k]rotate=${_f(p.logoRotation, 4)}:fillcolor=0x00000000:ow=hypot(iw\\,ih):oh=hypot(iw\\,ih)[lgr$k];');
         fc.write("[bgl$k][lgr$k]overlay=x='main_w*${_f(cropDx(p.logoDx))}-overlay_w/2':y='main_h*${_f(cropDy(p.logoDy))}-overlay_h/2'[o$k];");
+      } else if (kind == 'blur') {
+        // Blur what has been built so far under the box: crop it out, shrink
+        // it to a fixed width, blur that, and grow it back over the same
+        // spot. Everything outside the box is the frame untouched, and the
+        // layers above it (the subtitles) are drawn after, on top.
+        final s = o['stk'] as StickerOverlay;
+        final st = (s.start - off) < 0 ? 0.0 : (s.start - off);
+        final rawEnd = (s.end >= 9998 ? p.outEnd : s.end);
+        final en = (rawEnd.clamp(0.0, p.outEnd) - off).clamp(st, double.infinity).toDouble();
+        final bw = s.boxW.clamp(0.04, 1.0), bh = s.boxH.clamp(0.03, 1.0);
+        const small = 120;
+        final sigma = small * StickerOverlay.blurSigmaFrac(s.blur);
+        fc.write("[$cur]split[bgb$k][bcs$k];");
+        fc.write("[bcs$k]crop=w='2*trunc(iw*${_f(bw, 5)}/2)':h='2*trunc(ih*${_f(bh, 5)}/2)':"
+            "x='clip(iw*${_f(s.dx, 5)}-ow/2\\,0\\,iw-ow)':y='clip(ih*${_f(s.dy, 5)}-oh/2\\,0\\,ih-oh)',split[bc$k][bref$k];");
+        fc.write("[bc$k]scale=w=$small:h=-2,gblur=sigma=${_f(sigma, 3)}:steps=2[bsm$k];");
+        fc.write("[bsm$k][bref$k]scale=w=rw:h=rh:flags=bicubic[bb$k];");
+        fc.write("[bgb$k][bb$k]overlay=x='clip(main_w*${_f(s.dx, 5)}-overlay_w/2\\,0\\,main_w-overlay_w)':"
+            "y='clip(main_h*${_f(s.dy, 5)}-overlay_h/2\\,0\\,main_h-overlay_h)':enable=between(t\\,${_f(st, 2)}\\,${_f(en, 2)})[o$k];");
       } else if (kind == 'sticker') {
         final s = o['stk'] as StickerOverlay;
         final st = (s.start - off) < 0 ? 0.0 : (s.start - off);

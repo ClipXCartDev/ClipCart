@@ -137,7 +137,7 @@ def test_monthly_quota(client, db, monkeypatch):
 
 def test_one_credit_per_clip_and_final(client, db, monkeypatch):
     """One edit == one purchase: opening a clip charges once, reopening is free,
-    exporting makes it final, and credits count within the paid period."""
+    an exported clip stays editable, and credits count within the paid period."""
     monkeypatch.setattr(settings, "BINANCE_PAY_SECRET", SECRET)
     editor = _mk(client, db, "e@x.com", Role.editor)
     admin = _mk(client, db, "a@x.com", Role.admin)
@@ -166,13 +166,44 @@ def test_one_credit_per_clip_and_final(client, db, monkeypatch):
     r3 = client.post(f"{API}/clips/{b}/download-url", headers=_auth(cust))
     assert r3.status_code == 402 and r3.json()["detail"]["code"] == "quota_exceeded"
 
-    # export -> final; idempotent; still openable for the paid clip
+    # export is noted once (idempotent); the clip stays editable
     assert client.post(f"{API}/clips/{b}/finalize", headers=_auth(cust)).status_code == 409
     f1 = client.post(f"{API}/clips/{a}/finalize", headers=_auth(cust)).json()
     assert f1["charged"] and f1["exported"] and f1["exported_at"]
     f2 = client.post(f"{API}/clips/{a}/finalize", headers=_auth(cust)).json()
     assert f2["exported_at"] == f1["exported_at"]
-    assert client.post(f"{API}/clips/{a}/download-url", headers=_auth(cust)).json()["exported"] is True
+    again = client.post(f"{API}/clips/{a}/download-url", headers=_auth(cust)).json()
+    # an exported clip opens again for another edit and export, at no credit
+    assert again["exported"] is True and again["charged"] is False and again["credits_left"] == 0
+
+
+def test_unlimited_plan_set_by_admin(client, db, monkeypatch):
+    """Admin turns a limited plan unlimited: the subscriber can open any number
+    of clips, and each one can be exported again."""
+    monkeypatch.setattr(settings, "BINANCE_PAY_SECRET", SECRET)
+    admin = _mk(client, db, "a@x.com", Role.admin)
+    ed = _mk(client, db, "e@x.com", Role.editor)
+    cust = _mk(client, db, "c@x.com")
+    uu = client.post(API + "/creator/upload-url", json={"filename": "a.mp4", "content_type": "video/mp4"}, headers=_auth(ed)).json()
+    ids = []
+    for t in ("A", "B", "C"):
+        cid = client.post(API + "/creator/clips", json={"title": t, "access": "free", "base_clip_path": uu["key"]}, headers=_auth(ed)).json()["id"]
+        media_ready(db, cid)
+        client.post(f"{API}/admin/clips/{cid}/approve", headers=_auth(admin))
+        ids.append(cid)
+    plan = _plan(client, admin, name="Basic", price=4, export_limit=1)
+    co = client.post(API + "/billing/checkout", json={"plan_id": plan["id"]}, headers=_auth(cust)).json()
+    _webhook(client, co["order_id"])
+    client.post(f"{API}/clips/{ids[0]}/download-url", headers=_auth(cust))
+    assert client.post(f"{API}/clips/{ids[1]}/download-url", headers=_auth(cust)).status_code == 402
+
+    r = client.put(f"{API}/admin/plans/{plan['id']}", json={"export_limit": None}, headers=_auth(admin))
+    assert r.status_code == 200 and r.json()["export_limit"] is None
+    for cid in ids:
+        assert client.post(f"{API}/clips/{cid}/download-url", headers=_auth(cust)).status_code == 200
+        client.post(f"{API}/clips/{cid}/finalize", headers=_auth(cust))
+        assert client.post(f"{API}/clips/{cid}/download-url", headers=_auth(cust)).json()["credits_left"] is None
+    assert client.get(API + "/billing/subscription", headers=_auth(cust)).json()["edit_credits"] is None
 
 
 def test_admin_grant_plan(client, db):

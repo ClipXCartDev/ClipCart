@@ -281,22 +281,46 @@ async function vPlans(){
    <div class="card" style="margin-bottom:16px"><div class="row">
      <input id="pn" placeholder="Name" style="width:140px">
      <input id="pp" placeholder="Price USD" type="number" style="width:110px">
-     <input id="pl" placeholder="Export limit (blank=unlimited)" type="number" style="width:170px">
+     <input id="pl" placeholder="Clip credits (blank = unlimited)" type="number" min="1" style="width:250px">
      <input id="pq" placeholder="Quality" value="1080p" style="width:100px">
      <input id="pd" placeholder="Devices" type="number" value="2" style="width:90px">
-     <button class="btn" onclick="createPlan()">Add plan</button>
-   </div><div class="err" id="pe"></div></div>
+     <button class="btn" id="psave" onclick="savePlan()">Add plan</button>
+     <button class="btn sec" id="pcancel" onclick="vPlans()" style="display:none">Cancel</button>
+   </div><div class="err" id="pe"></div>
+   <div style="color:var(--mut);font-size:12px;margin-top:8px">Clip credits per plan period. A customer pays one credit per clip, then edits and exports that clip as often as they like. Leave the limit blank for unlimited.</div></div>
    <div id="t">Loading…</div>`);
-  try{const rows=await api('/admin/plans');
-    document.getElementById('t').innerHTML=table(['Plan','Price','Exports','Quality','Devices','Active'],rows.map(p=>[
+  PLAN_EDIT=null;
+  try{PLANS=await api('/admin/plans');
+    document.getElementById('t').innerHTML=table(['Plan','Price','Clip credits','Quality','Devices','Active',''],PLANS.map((p,i)=>[
       h(p.name),'$'+p.price_usd,(p.export_limit??'Unlimited'),h(p.quality),p.max_devices,
-      p.is_active?'<span class="pill ok">Active</span>':'<span class="pill neutral">Inactive</span>'
+      p.is_active?'<span class="pill ok">Active</span>':'<span class="pill neutral">Inactive</span>',
+      `<button class="btn sm sec" onclick="editPlan(${i})">Edit</button> `+
+      `<button class="btn sm sec" onclick="togglePlan(${i})">${p.is_active?'Turn off':'Turn on'}</button>`
     ]));
   }catch(e){document.getElementById('t').innerHTML='<div class="err">'+h(e.message)+'</div>';}
 }
-async function createPlan(){
-  const b={name:pn.value,price_usd:parseFloat(pp.value||'0'),export_limit:pl.value===''?null:parseInt(pl.value),quality:pq.value,max_devices:parseInt(pd.value||'2')};
-  try{await api('/admin/plans','POST',b);vPlans();}catch(e){document.getElementById('pe').textContent=e.message;}
+let PLANS=[],PLAN_EDIT=null;
+// fill the form with a plan; Save then changes that plan instead of adding one
+function editPlan(i){
+  const p=PLANS[i];PLAN_EDIT=p.id;
+  pn.value=p.name;pp.value=p.price_usd;pl.value=p.export_limit??'';pq.value=p.quality;pd.value=p.max_devices;
+  psave.textContent='Save '+p.name;pcancel.style.display='';pe.textContent='';pn.focus();
+}
+async function togglePlan(i){
+  const p=PLANS[i];
+  if(p.is_active&&!confirm('Turn off '+p.name+'? New customers will not see it. Current subscribers keep it until it ends.'))return;
+  try{await api('/admin/plans/'+encodeURIComponent(p.id),'PUT',{is_active:!p.is_active});vPlans();}catch(e){pe.textContent=e.message;}
+}
+async function savePlan(){
+  const lim=pl.value.trim();
+  if(lim!==''&&!(parseInt(lim)>0)){pe.textContent='Clip credits must be 1 or more, or blank for unlimited.';return;}
+  const b={name:pn.value.trim(),price_usd:parseFloat(pp.value||'0'),export_limit:lim===''?null:parseInt(lim),quality:pq.value,max_devices:parseInt(pd.value||'2')};
+  if(!b.name){pe.textContent='Give the plan a name.';return;}
+  try{
+    if(PLAN_EDIT)await api('/admin/plans/'+encodeURIComponent(PLAN_EDIT),'PUT',b);
+    else await api('/admin/plans','POST',b);
+    vPlans();
+  }catch(e){pe.textContent=e.message;}
 }
 
 // -- caption presets --------------------------------------------------------

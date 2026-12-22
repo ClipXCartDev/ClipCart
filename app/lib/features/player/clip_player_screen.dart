@@ -17,8 +17,6 @@ import '../../services/catalog_service.dart';
 import '../../services/font_service.dart';
 import '../../widgets/designed_clip.dart';
 import '../../widgets/fun_fx.dart';
-import '../home/home_shell.dart';
-import '../library/library_screen.dart' show LibraryPart, libraryShow;
 
 /// Deep-link entry (/clip/:slug): fetch one clip, show it in the player.
 class ClipPlayerScreen extends StatelessWidget {
@@ -144,13 +142,6 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
     if (v is int) return v;
     if (v is num) return v.toInt();
     return _creditsLeft;
-  }
-
-  /// Leave the player and land on My Clips (the exported video lives there).
-  void _viewExports() {
-    libraryShow.value = LibraryPart.exported;
-    homeTab.value = 3;
-    if (context.canPop()) context.pop();
   }
 
   Future<void> _loadSub({bool force = false}) async {
@@ -584,9 +575,10 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
       label = 'Edit this clip';
       onTap = null;
     } else if (exported) {
-      note = 'You exported this clip. It is final.';
-      label = 'View export';
-      onTap = _viewExports;
+      // exporting no longer closes a clip (client, 2026-12-22)
+      note = 'You exported this clip. Edit it again, no extra credit.';
+      label = 'Edit again';
+      onTap = () => _openEditor(clip);
     } else if (charged) {
       note = 'Your edit is saved. Carry on, no extra credit.';
       label = 'Continue editing';
@@ -785,7 +777,7 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
           const SizedBox(height: 12),
           point(Icons.branding_watermark_outlined, 'Free exports carry the ClipCart mark.'),
           point(Icons.alternate_email_rounded, 'Add your handle. It goes on the clip, and the export needs it.'),
-          point(Icons.lock_outline_rounded, 'Once you export, this clip is final and cannot be re-edited.'),
+          point(Icons.replay_rounded, 'After you export, you can come back, change it and export again.'),
           const SizedBox(height: 10),
           PrimaryBtn('Open editor', onTap: () {
             Navigator.of(ctx).pop();
@@ -832,8 +824,8 @@ class _ReelsPlayerScreenState extends State<ReelsPlayerScreen> {
           const SizedBox(height: 10),
           Text(
             unlimited
-                ? 'You can keep editing it as long as you like. Once you export, this clip is final and cannot be edited again.'
-                : 'The credit is charged once for this clip. You can keep editing it as long as you like. Once you export, this clip is final and cannot be edited again.',
+                ? 'Your plan has no limit. Edit and export this clip as many times as you like.'
+                : 'The credit is charged once for this clip. After that, edit and export it as many times as you like until your plan renews.',
             style: const TextStyle(fontFamily: kSans, fontSize: 13.5, height: 1.55, fontWeight: FontWeight.w400, color: AppColors.inkMuted),
           ),
           // On an unlimited plan there is no before-and-after to show: it read

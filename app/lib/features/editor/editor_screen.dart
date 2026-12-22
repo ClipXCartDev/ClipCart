@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
@@ -24,6 +25,7 @@ import '../../models/editor_state.dart';
 import '../../models/video_geometry.dart';
 import '../../models/video_look.dart';
 import 'filmstrip.dart';
+import 'full_seek_bar.dart';
 import 'handle_stack.dart';
 import 'timeline_panel.dart';
 import 'export_progress_screen.dart';
@@ -78,7 +80,6 @@ class _EditorScreenState extends State<EditorScreen> {
   EditorProject? _project;
   String? _defaultFont;
   bool _busy = false;
-  bool _finalized = false; // exported: the clip is final — no more autosaves/drafts
 
   /// Playback position in seconds. Separate from the controller so the timeline
   /// repaints on this alone — rebuilding the whole editor sixty times a second
@@ -140,6 +141,13 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
   bool _trimMode = false;
+  /// Which main tool's options are open under the tool row (null = none):
+  /// 'edit', 'text', 'filter', 'aspect' or 'bg' (client design, 2026-12-22).
+  String? _menu;
+
+  /// A selected caption shows its actions first; Style or Transform opens
+  /// the full panel in their place.
+  bool _textPanelOpen = false;
   int _textTab = 0; // client §3 text panel sub-tab: 0 Font · 1 Styling · 2 Advance
 
   // Stable id for this project's on-disk save (reused when resuming so re-saving
@@ -186,6 +194,7 @@ class _EditorScreenState extends State<EditorScreen> {
   // setState → rebuild → a fresh local would reset to false every frame and
   // flood the undo stack (one snapshot per frame). Reset in every gesture start.
   bool _gestureSnapped = false;
+  double _gBoxH = 0.2;
 
   Offset? _toCanvas(Offset global) {
     final box = _canvasKey.currentContext?.findRenderObject() as RenderBox?;
@@ -360,7 +369,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final p = _project;
     // Author mode designs layers for a clip that doesn't exist yet — there is no
     // customer draft to store.
-    if (p == null || _finalized || widget.isAuthoring) return false;
+    if (p == null || widget.isAuthoring) return false;
     try {
       // one stable file per clip → editing the same clip never duplicates.
       _projectId ??= widget.clip != null ? 'clip_${widget.clip!.id}' : 'proj_${DateTime.now().microsecondsSinceEpoch}';
@@ -495,6 +504,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// hands back to the decoder once it has arrived at the same place.
   final ValueNotifier<File?> _scrubFrame = ValueNotifier<File?>(null);
   Timer? _scrubSettle;
+
+  /// Full screen: a double tap on either half skips 5 s that way; this shows
+  /// which way for a moment (-1, +1, 0 = nothing).
+  final ValueNotifier<int> _skipFlash = ValueNotifier<int>(0);
+  Timer? _skipTimer;
+  double _doubleTapX = 0;
+  bool _seekResume = false;
   DateTime? _lastSeekAt;
   DateTime? _seekHoldUntil;
   Timer? _seekTail;
@@ -552,6 +568,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _autosaveTimer?.cancel();
     _seekTail?.cancel();
     _scrubSettle?.cancel();
+    _skipTimer?.cancel();
+    _skipFlash.dispose();
     _vc?.removeListener(_playbackTick);
     _vc?.dispose();
     _textCtl.dispose();
@@ -579,7 +597,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// final save on the way out and pop. Always safe to leave.
   Future<bool> _confirmDiscard() async {
     _autosaveTimer?.cancel();
-    if (_hasEdits && !_busy && !_finalized) await _saveProject();
+    if (_hasEdits && !_busy) await _saveProject();
     return true;
   }
 
@@ -597,9 +615,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// draft store ~1.2s later. No spinner, no button.
   void _scheduleAutosave() {
     _autosaveTimer?.cancel();
-    if (_finalized || widget.isAuthoring) return;
+    if (widget.isAuthoring) return;
     _autosaveTimer = Timer(const Duration(milliseconds: 1200), () async {
-      if (!mounted || _project == null || _busy || _finalized) return;
+      if (!mounted || _project == null || _busy) return;
       final ok = await _saveProject();
       if (ok && mounted) setState(() => _lastSaved = DateTime.now());
     });
@@ -663,6 +681,15 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   // ---------- subtitle ops (inline, CapCut-style — video stays visible) ----------
+  /// Just under the lowest text layer (or on top when there is no text).
+  double _belowTextZ() {
+    double? m = _project!.logoPath != null ? _project!.logoZ : null;
+    for (final s in _project!.subtitles) {
+      if (m == null || s.z < m) m = s.z;
+    }
+    return m == null ? _topZ() : m - 1;
+  }
+
   double _topZ() {
     var m = _project!.logoPath != null ? _project!.logoZ : 0.0;
     for (final s in _project!.subtitles) {
@@ -693,6 +720,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// would silently restyle captions the author is no longer looking at.
   void _deselect() {
     _selected = null;
+    _textPanelOpen = false;
     _multi.clear();
     _multiPick = false;
   }
@@ -1141,6 +1169,7 @@ class _EditorScreenState extends State<EditorScreen> {
               'outro' => _addEndingScreen,
               'emoji' => _openEmojiPicker,
               'sticker' => _pickSticker,
+              'blur' => _addBlur,
               _ => () {},
             };
         final kinds = <(String, String, IconData, VoidCallback)>[
@@ -1339,6 +1368,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         (Icons.alternate_email_rounded, 'Logo', () { Navigator.pop(context); _addUsername(); }, false),
                         (Icons.emoji_emotions_outlined, 'Emoji', () { Navigator.pop(context); _openEmojiPicker(); }, false),
                         (Icons.add_photo_alternate_outlined, 'Sticker', () { Navigator.pop(context); _pickSticker(); }, false),
+                        (Icons.blur_on_rounded, 'Blur', () { Navigator.pop(context); _addBlur(); }, false),
                         (Icons.campaign_rounded, 'CTA', () { Navigator.pop(context); _addCta(); }, false),
                         (Icons.movie_filter_rounded, 'Outro', () { Navigator.pop(context); _addEndingScreen(); }, false),
                         (Icons.palette_rounded, 'Brand', () { Navigator.pop(context); _openBrandKit(); }, false),
@@ -2219,6 +2249,7 @@ class _EditorScreenState extends State<EditorScreen> {
     ('outro', 'Outro', Icons.movie_filter_rounded),
     ('emoji', 'Emoji', Icons.emoji_emotions_outlined),
     ('sticker', 'Stickers', Icons.add_photo_alternate_outlined),
+    ('blur', 'Blur', Icons.blur_on_rounded),
     ('image', 'Logo image', Icons.image_rounded),
   ];
 
@@ -2226,7 +2257,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// emoji; the 'logo' sentinel is the imported image, not the text logo.
   String _layerKind(Object it) {
     if (it is SubtitleSegment) return it.kind;
-    if (it is StickerOverlay) return it.emoji != null ? 'emoji' : 'sticker';
+    if (it is StickerOverlay) return it.isBlur ? 'blur' : (it.emoji != null ? 'emoji' : 'sticker');
     return 'image';
   }
 
@@ -2259,6 +2290,7 @@ class _EditorScreenState extends State<EditorScreen> {
         'cta' => const Color(0xFF0E9E6E),
         'outro' => const Color(0xFFB2642E),
         'emoji' || 'sticker' => const Color(0xFFD9A441),
+        'blur' => const Color(0xFF6B7A90),
         'image' => const Color(0xFF17A2A2),
         _ => EdColors.brand,
       };
@@ -2268,7 +2300,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   String _layerName(Object it) {
     if (it == 'logo') return 'Logo image';
-    if (it is StickerOverlay) return it.emoji != null ? '${it.emoji} Emoji' : 'Sticker';
+    if (it is StickerOverlay) return it.isBlur ? 'Blur' : (it.emoji != null ? '${it.emoji} Emoji' : 'Sticker');
     if (it is SubtitleSegment) {
       // an untyped layer still says what it is rather than a bare "Text"
       return it.text.trim().isEmpty ? _kindMeta(it.kind).$2 : it.text.trim();
@@ -2506,6 +2538,8 @@ class _EditorScreenState extends State<EditorScreen> {
     Widget inner;
     if (it == 'logo' && _project!.logoPath != null) {
       inner = Image.file(File(_project!.logoPath!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => fallback());
+    } else if (it is StickerOverlay && it.isBlur) {
+      inner = fallback();
     } else if (it is StickerOverlay) {
       inner = it.emoji != null
           ? Center(child: Text(it.emoji!, style: TextStyle(fontSize: size * 0.55)))
@@ -2719,7 +2753,31 @@ class _EditorScreenState extends State<EditorScreen> {
       emoji: emoji,
       start: s0,
       end: (dz <= 0 || dz - s0 < 0.5) ? 9999.0 : (s0 + 3).clamp(s0 + 0.5, dz),
-      z: _topZ(),
+      // A picture goes under the words: it is how a scene gets covered up,
+      // and on top it covered the subtitles too (client, 2026-12-22). An
+      // emoji is decoration and still lands on top.
+      z: emoji == null ? _belowTextZ() : _topZ(),
+    );
+    setState(() {
+      _project!.stickers.add(st);
+      _selected = st;
+    });
+  }
+
+  /// A box that blurs the video under it: for the scene that has to be
+  /// hidden, with the subtitles left readable on top (client, 2026-12-22).
+  void _addBlur() {
+    _snapshot();
+    final dz = _duration;
+    final s0 = dz <= 0 ? _t : _t.clamp(0.0, (dz - 0.5).clamp(0.0, dz));
+    final st = StickerOverlay(
+      path: '',
+      start: s0,
+      end: (dz <= 0 || dz - s0 < 0.5) ? 9999.0 : (s0 + 3).clamp(s0 + 0.5, dz),
+      baseWidthFrac: 0.45,
+      boxH: 0.22,
+      blur: 0.6,
+      z: _belowTextZ(),
     );
     setState(() {
       _project!.stickers.add(st);
@@ -3011,17 +3069,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ]),
               const SizedBox(height: 14),
-              // §18 gold final-warning notice (display only)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: EdColors.goldBg, borderRadius: BorderRadius.circular(14)),
-                child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.info_outline_rounded, size: 16, color: EdColors.goldText),
-                  SizedBox(width: 10),
-                  Expanded(child: Text('Once exported, this clip is final and cannot be re-edited.', style: TextStyle(color: EdColors.goldText, fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w500))),
-                ]),
-              ),
+              // An export no longer closes the clip: it can be edited and
+              // exported again (client, 2026-12-22).
+              const Text('Your edit stays saved. You can change it and export again.',
+                  style: TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4)),
               const SizedBox(height: 14),
               SizedBox(width: double.infinity, child: PrimaryButton(label: 'Export now', icon: Icons.ios_share, onPressed: () => Navigator.pop(context, true))),
               const SizedBox(height: 8),
@@ -3200,7 +3251,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// the whole flow, so it is the button under the thumb — not a line of text
   /// telling them where the file went and leaving them to find it.
   Future<void> _showExportDone(ExportResult res) async {
-    final isFinal = widget.clip != null;
     EmojiFx.rain(context);
     await showModalBottomSheet<void>(
       context: context,
@@ -3229,11 +3279,6 @@ class _EditorScreenState extends State<EditorScreen> {
                 : 'Saved to My Clips.',
             style: const TextStyle(color: EdColors.inkMuted, fontSize: 12.5, height: 1.4),
           ),
-          if (isFinal) ...[
-            const SizedBox(height: 6),
-            const Text('This clip is now final and cannot be re-edited.',
-                style: TextStyle(color: EdColors.inkFaint, fontSize: 11.5, height: 1.4)),
-          ],
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -3381,39 +3426,17 @@ class _EditorScreenState extends State<EditorScreen> {
       if (exportTitle.isNotEmpty && res.path.endsWith('.mp4')) {
         try { await File('${res.path.substring(0, res.path.length - 4)}.txt').writeAsString(exportTitle); } catch (_) {}
       }
-      // The credit was already spent on open. A successful render now makes the
-      // clip FINAL for this customer (server + on-device draft) — one edit, one
-      // export, no second history. A failed render leaves the draft intact.
-      // A picked local file (clip == null) has nothing to finalize.
-      if (widget.clip != null) {
-        try {
-          await context.read<CatalogService>().finalizeExport(widget.clip!.id);
-        } on DioException catch (e) {
-          final detail = e.response?.data is Map ? (e.response!.data['detail']) : null;
-          final msg = detail is Map && detail['message'] != null
-              ? detail['message'].toString()
-              : 'Could not confirm this export. Please try again.';
-          closeProgress();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('$msg Your video is saved.')),
-            );
-          }
-          return;
-        }
-        _finalized = true;
-        _autosaveTimer?.cancel();
-        final pid = _projectId;
-        if (pid != null) {
-          try { await context.read<ProjectStore>().delete(pid); } catch (_) {}
-        }
+      // The credit was spent when the clip was opened. An export no longer
+      // closes it (client, 2026-12-22): the draft stays, and the clip can be
+      // edited and exported again without another credit. The server only
+      // notes the first export; a failure there costs the customer nothing.
+      final clipId = widget.clip?.id ?? widget.resume?.clipId;
+      if (clipId != null) {
+        try { await context.read<CatalogService>().finalizeExport(clipId); } catch (_) {}
       }
+      if (await _saveProject() && mounted) setState(() => _lastSaved = DateTime.now());
       closeProgress();
-      if (mounted) {
-        await _showExportDone(res);
-        // a final clip has nothing left to edit — return to the player
-        if (widget.clip != null && mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-      }
+      if (mounted) await _showExportDone(res);
     } on ExportCancelled {
       closeProgress();
       if (mounted) {
@@ -3532,6 +3555,28 @@ class _EditorScreenState extends State<EditorScreen> {
             ]),
         ]),
         actions: [
+          // The export quality, where it can be seen before exporting
+          // (client design, 2026-12-22). The export sheet still offers it.
+          if (!widget.isAuthoring)
+            PopupMenuButton<int>(
+              tooltip: 'Export quality',
+              initialValue: _project!.resolution.shortEdge,
+              color: EdColors.surface,
+              onSelected: (v) => _mutate(() => _project!.resolution = v == 720 ? ExportResolution.p720 : ExportResolution.p1080),
+              itemBuilder: (_) => [
+                for (final r in ExportResolution.all)
+                  PopupMenuItem<int>(value: r.shortEdge, child: Text(r.label, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600))),
+              ],
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.only(left: 10, right: 4),
+                decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(10), border: Border.all(color: EdColors.line)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_project!.resolution.label, style: const TextStyle(color: EdColors.ink, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  const Icon(Icons.arrow_drop_down_rounded, color: EdColors.ink, size: 20),
+                ]),
+              ),
+            ),
           // Undo/Redo/Select/Delete now live on the transport row (client §4).
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -3553,7 +3598,10 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           // RepaintBoundary: dragging a layer on the canvas must not repaint the
           // deck, and scrubbing the timeline must not re-rasterize the canvas.
-          Expanded(child: SafeArea(top: false, bottom: false, child: RepaintBoundary(child: _canvas()))),
+          Expanded(child: SafeArea(top: false, bottom: false, child: Stack(fit: StackFit.expand, children: [
+            RepaintBoundary(child: _canvas()),
+            if (_fullPreview) _skipBadge(),
+          ]))),
           if (_typing)
             _inlineTextEditor()
           else if (_fullPreview)
@@ -3606,8 +3654,11 @@ class _EditorScreenState extends State<EditorScreen> {
               valueListenable: _vc!,
               builder: (context, v, _) {
                 final t = v.position.inMilliseconds / 1000.0;
-                final subs = _project!.subtitles.where((s) => !s.hidden && (identical(_selected, s) || (t >= s.start && t <= s.end)));
-                final stks = _project!.stickers.where((s) => !s.hidden && (identical(_selected, s) || (t >= s.start && t <= s.end)));
+                // A selected layer stays on screen outside its time so it can be edited,
+                // but only while paused: playing, it showed behind the layer whose
+                // turn it was (client, 2026-12-22).
+                final subs = _project!.subtitles.where((s) => !s.hidden && ((!v.isPlaying && identical(_selected, s)) || (t >= s.start && t <= s.end)));
+                final stks = _project!.stickers.where((s) => !s.hidden && ((!v.isPlaying && identical(_selected, s)) || (t >= s.start && t <= s.end)));
                 final overlays = <MapEntry<double, Widget>>[
                   for (final s in subs) MapEntry(s.z, _subOverlay(s, w, h, scale, t)),
                   for (final s in stks) MapEntry(s.z, _stickerOverlay(s, w, h, t)),
@@ -3618,6 +3669,8 @@ class _EditorScreenState extends State<EditorScreen> {
                   fit: StackFit.expand,
                   children: [
                     GestureDetector(
+                      onDoubleTapDown: _fullPreview ? (d) => _doubleTapX = d.localPosition.dx : null,
+                      onDoubleTap: _fullPreview ? () => _skip(_doubleTapX < w / 2 ? -5 : 5) : null,
                       onTap: () {
                         // tap on empty canvas: if something is selected, just deselect
                         // (lets the user "finish" one edit and start another); else play/pause.
@@ -3997,6 +4050,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _stickerOverlay(StickerOverlay st, double w, double h, double t) {
+    if (st.isBlur) return _blurOverlay(st, w, h);
     final selected = identical(_selected, st);
     // Centred on (dx, dy), as the export centres it. Aligning by the edges put
     // an off-centre sticker somewhere else on screen than in the file.
@@ -4072,6 +4126,115 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// Where a blur box sits on a [w] x [h] frame: centred on (dx, dy) but
+  /// kept whole on the frame, as the export crops it.
+  Rect _blurRect(StickerOverlay st, double w, double h) {
+    final bw = st.boxW.clamp(0.04, 1.0) * w, bh = st.boxH.clamp(0.03, 1.0) * h;
+    final left = (st.dx * w - bw / 2).clamp(0.0, w - bw).toDouble();
+    final top = (st.dy * h - bh / 2).clamp(0.0, h - bh).toDouble();
+    return Rect.fromLTWH(left, top, bw, bh);
+  }
+
+  Widget _blurOverlay(StickerOverlay st, double w, double h) {
+    final selected = identical(_selected, st);
+    final r = _blurRect(st, w, h);
+    final sigma = r.width * StickerOverlay.blurSigmaFrac(st.blur);
+    return Positioned(
+      left: r.left,
+      top: r.top,
+      child: HandleStack(frame: Size(w, h), centre: r.center, children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _selected = st),
+          onScaleStart: (d) {
+            setState(() => _selected = st);
+            _gestureSnapped = false;
+            _gDx = st.dx;
+            _gDy = st.dy;
+            _gScale = st.scale;
+            _gBoxH = st.boxH;
+          },
+          onScaleUpdate: (d) => setState(() {
+            if (st.locked) return;
+            if (!_gestureSnapped) {
+              _snapshot();
+              _gestureSnapped = true;
+            }
+            _gDx = (_gDx + d.focalPointDelta.dx / w).clamp(0.0, 1.0).toDouble();
+            _gDy = (_gDy + d.focalPointDelta.dy / h).clamp(0.0, 1.0).toDouble();
+            if (d.scale != 1.0) {
+              st.scale = (_gScale * d.scale).clamp(0.04 / st.baseWidthFrac, 1.0 / st.baseWidthFrac);
+              st.boxH = (_gBoxH * d.scale).clamp(0.03, 1.0);
+            }
+            // keep the centre where the box can actually be
+            final hw = st.boxW.clamp(0.04, 1.0) / 2, hh = st.boxH / 2;
+            st.dx = _gDx.clamp(hw, 1 - hw).toDouble();
+            st.dy = _gDy.clamp(hh, 1 - hh).toDouble();
+          }),
+          onScaleEnd: (_) => setState(() => _gestureSnapped = false),
+          child: SizedBox(
+            width: r.width,
+            height: r.height,
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.transparent,
+                    border: Border.all(color: selected ? _kAccent : Colors.white24, width: selected ? 1.5 : 1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (selected && !st.locked) ...[
+          Positioned(left: 0, top: 0, child: _cornerBtn(Icons.close_rounded, _deleteSelected)),
+          Positioned(left: 0, bottom: 0, child: _cornerBtn(Icons.copy_rounded, _duplicateSelected)),
+          Positioned(right: 0, bottom: 0, child: _blurSizeHandle(st, w, h)),
+        ],
+        if (selected && st.locked)
+          Positioned(right: 0, top: 0, child: _cornerBtn(Icons.lock_rounded, () => _toggleLock(st))),
+      ]),
+    );
+  }
+
+  /// The blur box's corner: drag to change width and height apart, about
+  /// its centre.
+  Widget _blurSizeHandle(StickerOverlay st, double w, double h) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => _gestureSnapped = false,
+        onPanUpdate: (d) => setState(() {
+          if (st.locked) return;
+          final f = _toCanvas(d.globalPosition);
+          if (f == null) return;
+          if (!_gestureSnapped) {
+            _snapshot();
+            _gestureSnapped = true;
+          }
+          final c = _blurRect(st, w, h).center;
+          final bw = (2 * (f.dx - c.dx).abs() / w).clamp(0.04, 1.0);
+          st.scale = bw / st.baseWidthFrac;
+          st.boxH = (2 * (f.dy - c.dy).abs() / h).clamp(0.03, 1.0);
+          final hw = bw / 2, hh = st.boxH / 2;
+          st.dx = st.dx.clamp(hw, 1 - hw).toDouble();
+          st.dy = st.dy.clamp(hh, 1 - hh).toDouble();
+          _hint = '${(bw * 100).round()}% x ${(st.boxH * 100).round()}%';
+        }),
+        onPanEnd: (_) => setState(() {
+          _gestureSnapped = false;
+          _hint = null;
+        }),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Container(
+            width: 24, height: 24,
+            decoration: BoxDecoration(color: _kAccent, shape: BoxShape.circle, border: Border.all(color: Colors.black54, width: 1.4)),
+            child: const Icon(Icons.open_in_full_rounded, size: 13, color: EdColors.onBrand),
+          ),
+        ),
+      );
+
   // ---------- transport row (play + timer, left) | action pills (right) ----------
   void _setFullPreview(bool on) {
     setState(() => _fullPreview = on);
@@ -4081,33 +4244,101 @@ class _EditorScreenState extends State<EditorScreen> {
   String _playClock(VideoPlayerValue v) =>
       '${_fmt(Duration(milliseconds: (v.position.inMilliseconds - _startMs).clamp(0, _endMs - _startMs)))} / ${_fmt(Duration(milliseconds: _endMs - _startMs))}';
 
-  /// The control strip in full-screen: play, the clock, and the way back out.
+  /// Jump [by] seconds, inside the trim window.
+  void _skip(double by) {
+    final t = (_posSec.value + by).clamp(_startMs / 1000.0, _endMs / 1000.0);
+    _seek(t);
+    HapticFeedback.selectionClick();
+    _skipFlash.value = by < 0 ? -1 : 1;
+    _skipTimer?.cancel();
+    _skipTimer = Timer(const Duration(milliseconds: 650), () => _skipFlash.value = 0);
+  }
+
+  /// "5s" with arrows, on the side that was double tapped.
+  Widget _skipBadge() {
+    return IgnorePointer(
+      child: ValueListenableBuilder<int>(
+        valueListenable: _skipFlash,
+        builder: (context, dir, _) => AnimatedOpacity(
+          opacity: dir == 0 ? 0 : 1,
+          duration: const Duration(milliseconds: 150),
+          child: Align(
+            alignment: dir < 0 ? const Alignment(-0.6, 0) : const Alignment(0.6, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(40)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(dir < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded, color: Colors.white, size: 26),
+                const SizedBox(width: 6),
+                const Text('5s', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15, fontFamily: kSans)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _fullIcon(IconData icon, String tip, VoidCallback onTap) => IconButton(
+        tooltip: tip,
+        onPressed: onTap,
+        icon: Icon(icon, color: Colors.white, size: 26),
+      );
+
+  /// The controls under the full-screen preview: the seek bar, then play,
+  /// 5 s back and forward, the clock, and the way back out (client, 2026-12-22).
   Widget _fullBar() {
-    return ValueListenableBuilder<VideoPlayerValue>(
-      valueListenable: _vc!,
-      builder: (context, v, _) {
-        final ended = v.position.inMilliseconds >= _endMs - 80 && !v.isPlaying;
-        return Container(
-          color: Colors.black,
-          padding: const EdgeInsets.fromLTRB(10, 4, 6, 8),
-          child: Row(children: [
-            GlassPlayButton(
-              playing: v.isPlaying,
-              size: 40,
-              icon: ended ? Icons.replay_rounded : null,
-              onTap: _togglePlay,
-            ),
-            const SizedBox(width: 10),
-            Text(_playClock(v), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w500, fontSize: 13, fontFamily: kSans, fontFeatures: [FontFeature.tabularFigures()])),
-            const Spacer(),
-            IconButton(
-              tooltip: 'Exit full screen',
-              icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 26),
-              onPressed: () => _setFullPreview(false),
-            ),
-          ]),
-        );
-      },
+    final p = _project!;
+    final ar = _vc!.value.aspectRatio == 0 ? 9 / 16 : _vc!.value.aspectRatio;
+    return Container(
+      color: Colors.black,
+      padding: EdgeInsets.fromLTRB(6, 2, 6, 6 + MediaQuery.of(context).viewPadding.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        FullSeekBar(
+          position: _posSec,
+          start: _startMs / 1000.0,
+          end: _endMs / 1000.0,
+          onSeek: _seek,
+          // pause under the finger, and carry on afterwards if it was playing
+          onScrubStart: () {
+            _seekResume = _vc?.value.isPlaying ?? false;
+            if (_seekResume) _vc!.pause();
+          },
+          onScrubEnd: () {
+            if (_seekResume) _vc?.play();
+            _seekResume = false;
+          },
+          frameAt: _strip.isReady ? _strip.frameAt : null,
+          frameAspect: (p.aspect.ratio ?? ar),
+          marks: [for (final s in p.subtitles) if (!s.hidden) s.start],
+        ),
+        ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: _vc!,
+          builder: (context, v, _) {
+            final ended = v.position.inMilliseconds >= _endMs - 80 && !v.isPlaying;
+            return Row(children: [
+              const SizedBox(width: 4),
+              GlassPlayButton(
+                playing: v.isPlaying,
+                size: 44,
+                icon: ended ? Icons.replay_rounded : null,
+                onTap: _togglePlay,
+              ),
+              const SizedBox(width: 4),
+              _fullIcon(Icons.replay_5_rounded, 'Back 5 seconds', () => _skip(-5)),
+              _fullIcon(Icons.forward_5_rounded, 'Forward 5 seconds', () => _skip(5)),
+              const SizedBox(width: 6),
+              Text(_playClock(v), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5, fontFamily: kSans, fontFeatures: [FontFeature.tabularFigures()])),
+              const Spacer(),
+              IconButton(
+                tooltip: 'Exit full screen',
+                icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 28),
+                onPressed: () => _setFullPreview(false),
+              ),
+            ]);
+          },
+        ),
+      ]),
     );
   }
 
@@ -4472,6 +4703,15 @@ class _EditorScreenState extends State<EditorScreen> {
         _tool(Icons.copy, 'Copy', _duplicateSelected),
         _tool(Icons.delete_outline, 'Delete', _deleteSelected, danger: true),
       ]);
+    } else if (_selected is StickerOverlay && (_selected as StickerOverlay).isBlur) {
+      final st = _selected as StickerOverlay;
+      tools.addAll([
+        _tool(Icons.blur_linear_rounded, 'Soft', () => _mutate(() => st.blur = 0.3), active: st.blur < 0.45),
+        _tool(Icons.blur_on_rounded, 'Medium', () => _mutate(() => st.blur = 0.6), active: st.blur >= 0.45 && st.blur < 0.8),
+        _tool(Icons.blur_circular_rounded, 'Strong', () => _mutate(() => st.blur = 1.0), active: st.blur >= 0.8),
+        _tool(Icons.copy, 'Copy', _duplicateSelected),
+        _tool(Icons.delete_outline, 'Delete', _deleteSelected, danger: true),
+      ]);
     } else if (_selected is StickerOverlay) {
       final st = _selected as StickerOverlay;
       tools.addAll([
@@ -4549,26 +4789,12 @@ class _EditorScreenState extends State<EditorScreen> {
           // PROJECT tools — ONE clean row (client §4): Text · Trim · Split ·
           // Aspect · Video · Layers. Add-tools (Logo/Stickers/Handle/CTA/
           // Outro/Brand) live under Layers → "Add".
-          ? SizedBox(
-              height: 60,
-              child: Row(children: [
-                // "Text", as the client's toolbar has it: "Subtitles" read as
-                // captions only, and people looking to add a title missed it.
-                _barTile(Icons.title_rounded, 'Text', _addSubtitle),
-                _barTile(Icons.content_cut_rounded, 'Trim', () => setState(() => _trimMode = !_trimMode), on: _trimMode),
-                _barTile(Icons.call_split_rounded, 'Split', _splitAtPlayhead),
-                _barTile(Icons.crop_rounded, _project!.aspect.isOriginal ? 'Aspect' : _project!.aspect.label, _pickAspect, on: !_project!.aspect.isOriginal),
-                // "Video" rather than "Transform": the sheet now owns the look
-                // as well as the placement, and a filter nobody can find is a
-                // filter nobody uses. Still one of the same six.
-                _barTile(Icons.tune_rounded, 'Video', _openTransform,
-                    on: _project!.videoScale != 1.0 || _project!.videoDx != 0 || _project!.videoDy != 0 || _project!.lookId != 'none'),
-                _barTile(Icons.layers_rounded, 'Layers', _openLayers),
-              ]),
-            )
+          ? _mainMenu()
           : _selected is SubtitleSegment
-              // §4.1 Text property panel with inline sub-tabs
-              ? _textPanel(_selected as SubtitleSegment)
+              // its actions first; Style / Transform open the full panel
+              ? ((_textPanelOpen || _multiPick || _multi.isNotEmpty)
+                  ? _textPanel(_selected as SubtitleSegment)
+                  : _textActions(_selected as SubtitleSegment))
               : Row(children: [
                   Expanded(
                     child: SingleChildScrollView(
@@ -4680,7 +4906,12 @@ class _EditorScreenState extends State<EditorScreen> {
         act(Icons.delete_outline_rounded, _deleteSelected, danger: true),
         const SizedBox(width: 8),
         GestureDetector(
-          onTap: () => setState(_deselect),
+          // done styling: back to this caption's actions
+          onTap: () => setState(() {
+            _textPanelOpen = false;
+            _multi.clear();
+            _multiPick = false;
+          }),
           child: Container(width: 34, height: 34, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle), child: const Icon(Icons.check_rounded, size: 18, color: EdColors.onBrand)),
         ),
       ]),
@@ -5010,6 +5241,167 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// One cell of the single-row project toolbar (client §4). Expanded so the six
   /// tools split the width evenly; icon over a tiny label, brand-fill when active.
+  // ---------- the tool rows (client design, 2026-12-22) ----------
+  // One row of main tools. A tap opens that tool's options in a second row
+  // right under it, in place, instead of a sheet over the picture.
+
+  Widget _mainMenu() {
+    final p = _project!;
+    void open(String id) => setState(() => _menu = _menu == id ? null : id);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        height: 60,
+        child: Row(children: [
+          _barTile(Icons.content_cut_rounded, 'Edit', () => open('edit'), on: _menu == 'edit'),
+          _barTile(Icons.title_rounded, 'Text', () => open('text'), on: _menu == 'text'),
+          _barTile(Icons.auto_awesome_rounded, 'Filter', () => open('filter'), on: _menu == 'filter'),
+          _barTile(Icons.crop_rounded, p.aspect.isOriginal ? 'Aspect Ratio' : p.aspect.label, () => open('aspect'), on: _menu == 'aspect'),
+          _barTile(Icons.texture_rounded, 'Background', () => open('bg'), on: _menu == 'bg'),
+          _barTile(Icons.layers_rounded, 'Layers', _openLayers),
+        ]),
+      ),
+      if (_menu != null) ...[
+        const SizedBox(height: 8),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 160),
+          child: _subMenu(_menu!),
+        ),
+      ],
+    ]);
+  }
+
+  /// A rounded tray holding one tool's options.
+  Widget _tray(Widget child) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(color: _kChip, borderRadius: BorderRadius.circular(14), border: Border.all(color: EdColors.line)),
+        child: child,
+      );
+
+  /// An option in a tray: icon over a label.
+  Widget _subTile(IconData icon, String label, VoidCallback onTap, {bool on = false}) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            height: 56,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(color: on ? EdColors.brand : Colors.transparent, borderRadius: BorderRadius.circular(10)),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: on ? EdColors.onBrand : EdColors.ink),
+              const SizedBox(height: 4),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: on ? EdColors.onBrand : EdColors.ink)),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _subMenu(String id) {
+    final p = _project!;
+    switch (id) {
+      case 'edit':
+        return _tray(Row(children: [
+          _subTile(Icons.call_split_rounded, 'Split', _splitAtPlayhead),
+          _subTile(Icons.content_cut_rounded, 'Trim', () => setState(() => _trimMode = !_trimMode), on: _trimMode),
+          _subTile(Icons.open_with_rounded, 'Transform', _openTransform,
+              on: p.videoScale != 1.0 || p.videoDx != 0 || p.videoDy != 0 || p.videoFitContain),
+          _subTile(Icons.blur_on_rounded, 'Blur', _addBlur),
+        ]));
+      case 'text':
+        return _tray(Row(children: [
+          _subTile(Icons.text_fields_rounded, 'Add Text', _addSubtitle),
+          _subTile(Icons.emoji_emotions_outlined, 'Emojis', _openEmojiPicker),
+          _subTile(Icons.add_photo_alternate_outlined, 'Stickers', _pickSticker),
+        ]));
+      case 'filter':
+        return _tray(_lookStrip((look) => _mutate(() => p.lookId = look)));
+      case 'aspect':
+        return _tray(SizedBox(
+          height: 56,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final opt in AspectOption.all)
+              GestureDetector(
+                onTap: () => _mutate(() {
+                  p.aspect = opt;
+                  // Fit, not Fill: a new ratio shows the whole picture rather
+                  // than cropping the sides off someone's clip.
+                  if (!opt.isOriginal) p.videoFitContain = true;
+                }),
+                child: Container(
+                  width: 66,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: opt == p.aspect ? EdColors.brand : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: opt == p.aspect ? EdColors.brand : EdColors.line),
+                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(opt.label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: opt == p.aspect ? EdColors.onBrand : EdColors.ink)),
+                    if (opt.social != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(opt.social!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 9, color: opt == p.aspect ? EdColors.onBrand.withValues(alpha: 0.75) : EdColors.inkMuted)),
+                      ),
+                  ]),
+                ),
+              ),
+            const SizedBox(width: 6),
+            Center(child: _fitChip('Fill', !p.videoFitContain, () => _mutate(() => p.videoFitContain = false))),
+            const SizedBox(width: 6),
+            Center(child: _fitChip('Fit', p.videoFitContain, () => _mutate(() => p.videoFitContain = true))),
+          ]),
+        ));
+      case 'bg':
+        // The colour behind the picture, where the picture does not reach.
+        final shows = p.videoFitContain || p.videoScale < 1.0;
+        return _tray(SizedBox(
+          height: 56,
+          child: Row(children: [
+            const SizedBox(width: 8),
+            _bgSwatch(0xFF000000, p.videoBgColor == 0xFF000000, () => _mutate(() => p.videoBgColor = 0xFF000000)),
+            const SizedBox(width: 10),
+            _bgSwatch(0xFFFFFFFF, p.videoBgColor == 0xFFFFFFFF, () => _mutate(() => p.videoBgColor = 0xFFFFFFFF)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                shows ? 'Fills the space around the video.' : 'Shows when the video is fit or scaled down.',
+                style: const TextStyle(fontSize: 11.5, color: EdColors.inkMuted),
+              ),
+            ),
+          ]),
+        ));
+    }
+    return const SizedBox.shrink();
+  }
+
+  /// A selected caption's actions, as one row: back, then what can be done
+  /// to it. Style and Transform open the full panel.
+  Widget _textActions(SubtitleSegment s) {
+    return SizedBox(
+      height: 60,
+      child: Row(children: [
+        GestureDetector(
+          onTap: () => setState(_deselect),
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            width: 40, height: 56,
+            margin: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(color: EdColors.brand, borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.keyboard_double_arrow_left_rounded, color: EdColors.onBrand, size: 22),
+          ),
+        ),
+        _subTile(Icons.call_split_rounded, 'Split', _splitAtPlayhead),
+        _subTile(Icons.text_format_rounded, 'Style', () => setState(() { _textTab = 0; _textPanelOpen = true; })),
+        _subTile(Icons.edit_note_rounded, 'Edit captions', _editSelectedSubtitle),
+        _subTile(Icons.copy_rounded, 'Duplicate', _duplicateSelected),
+        _subTile(Icons.delete_outline_rounded, 'Delete', _deleteSelected),
+        _subTile(Icons.crop_rotate_rounded, 'Transform', () => setState(() { _textTab = 2; _textPanelOpen = true; })),
+      ]),
+    );
+  }
+
   Widget _barTile(IconData icon, String label, VoidCallback onTap, {bool on = false}) => Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -5209,20 +5601,16 @@ class _EditorScreenState extends State<EditorScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(builder: (context, setSheet) {
         final lims = _videoPanLimits(p.videoScale);
-        final changed = p.videoScale != 1.0 || p.videoDx != 0 || p.videoDy != 0 || p.videoFitContain || p.lookId != 'none';
+        final changed = p.videoScale != 1.0 || p.videoDx != 0 || p.videoDy != 0 || p.videoFitContain;
         return SafeArea(
           child: SingleChildScrollView(
             child: Padding(
               padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Center(child: _Grabber()),
-                const Text('Video', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
+                const Text('Transform', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 4),
-                const Text('Pick a look, then scale and position the video in the frame.', style: TextStyle(color: EdColors.inkMuted, fontSize: 12)),
-                const SizedBox(height: 14),
-                const Text('Look', style: TextStyle(color: EdColors.inkMuted, fontSize: 13, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                _lookStrip((id) { _mutate(() => p.lookId = id); setSheet(() {}); }),
+                const Text('Scale and position the video in the frame.', style: TextStyle(color: EdColors.inkMuted, fontSize: 12)),
                 const SizedBox(height: 16),
                 // Scale — now goes BELOW 1× (client: scale the video down).
                 _fadeRowPercent('Scale', p.videoScale, 0.25, 4.0, (v) {
@@ -5259,96 +5647,19 @@ class _EditorScreenState extends State<EditorScreen> {
                   _fitChip('Fill', !p.videoFitContain, () { _mutate(() => p.videoFitContain = false); setSheet(() {}); }),
                   const SizedBox(width: 10),
                   _fitChip('Fit', p.videoFitContain, () { _mutate(() => p.videoFitContain = true); setSheet(() {}); }),
-                  const Spacer(),
-                  const Text('BG', style: TextStyle(color: EdColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 8),
-                  _bgSwatch(0xFF000000, p.videoBgColor == 0xFF000000, () { _mutate(() => p.videoBgColor = 0xFF000000); setSheet(() {}); }),
-                  const SizedBox(width: 8),
-                  _bgSwatch(0xFFFFFFFF, p.videoBgColor == 0xFFFFFFFF, () { _mutate(() => p.videoBgColor = 0xFFFFFFFF); setSheet(() {}); }),
                 ]),
                 if (changed) ...[
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
-                      onPressed: () { _mutate(() { p.videoScale = 1.0; p.videoDx = 0; p.videoDy = 0; p.videoFitContain = false; p.lookId = 'none'; }); setSheet(() {}); },
+                      onPressed: () { _mutate(() { p.videoScale = 1.0; p.videoDx = 0; p.videoDy = 0; p.videoFitContain = false; }); setSheet(() {}); },
                       icon: const Icon(Icons.restart_alt_rounded, size: 18, color: _kAccent),
                       label: const Text('Reset', style: TextStyle(color: _kAccent, fontWeight: FontWeight.w700)),
                     ),
                   ),
                 ],
                 const SizedBox(height: 8),
-                SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', icon: Icons.check, onPressed: () => Navigator.pop(context))),
-              ]),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-
-  Future<void> _pickAspect() async {
-    final p = _project!;
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: EdColors.bg,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => StatefulBuilder(builder: (context, setSheet) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(18, 10, 18, 16 + MediaQuery.of(context).viewPadding.bottom),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Center(child: _Grabber()),
-                const Text('Aspect ratio', style: TextStyle(color: EdColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text('Pick a ratio & fit. Use Video to scale and position the clip.', style: const TextStyle(color: EdColors.inkMuted, fontSize: 12)),
-                const SizedBox(height: 14),
-                // Ratio pills
-                Wrap(spacing: 9, runSpacing: 9, children: [
-                  for (final opt in AspectOption.all)
-                    GestureDetector(
-                      onTap: () {
-                        _mutate(() {
-                          p.aspect = opt;
-                          // Fit, not Fill: choosing a ratio should show the whole
-                          // frame, not silently crop the sides off someone's clip.
-                          if (!opt.isOriginal) p.videoFitContain = true;
-                        });
-                        setSheet(() {});
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: opt == p.aspect ? _kAccent : _kChip,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: opt == p.aspect ? _kAccent : EdColors.line),
-                        ),
-                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                          Text(opt.social ?? opt.label, style: TextStyle(color: opt == p.aspect ? EdColors.onBrand : EdColors.ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
-                          if (opt.social != null)
-                            Text(opt.label, style: TextStyle(color: opt == p.aspect ? EdColors.onBrand.withValues(alpha: 0.7) : EdColors.inkMuted, fontSize: 10.5, fontFamily: kSans, fontFeatures: const [FontFeature.tabularFigures()])),
-                        ]),
-                      ),
-                    ),
-                ]),
-                const SizedBox(height: 16),
-                // Fill / Fit — Fit letterboxes onto a black or white background.
-                Row(children: [
-                  _fitChip('Fill', !p.videoFitContain, () { _mutate(() => p.videoFitContain = false); setSheet(() {}); }),
-                  const SizedBox(width: 10),
-                  _fitChip('Fit', p.videoFitContain, () { _mutate(() => p.videoFitContain = true); setSheet(() {}); }),
-                  const Spacer(),
-                  if (p.videoFitContain) ...[
-                    const Text('BG', style: TextStyle(color: EdColors.inkMuted, fontSize: 12, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 8),
-                    _bgSwatch(0xFF000000, p.videoBgColor == 0xFF000000, () { _mutate(() => p.videoBgColor = 0xFF000000); setSheet(() {}); }),
-                    const SizedBox(width: 8),
-                    _bgSwatch(0xFFFFFFFF, p.videoBgColor == 0xFFFFFFFF, () { _mutate(() => p.videoBgColor = 0xFFFFFFFF); setSheet(() {}); }),
-                  ],
-                ]),
-                const SizedBox(height: 18),
                 SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', icon: Icons.check, onPressed: () => Navigator.pop(context))),
               ]),
             ),
@@ -5376,7 +5687,8 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           if (label.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(label, style: TextStyle(color: c, fontSize: 10, fontWeight: FontWeight.w500)),
+            // under the tile, on the panel: on-brand colour here was white on white
+            Text(label, style: TextStyle(color: danger ? EdColors.errText : EdColors.ink, fontSize: 10, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
           ],
         ]),
       ),
