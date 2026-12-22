@@ -4,9 +4,9 @@
   "support_email": "clipxcart@gmail.com",
   "maintenance": false,
   "message": "",
-  "latest_version": "3.2.7",
-  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.7.apk",
-  "update_notes": "Blur box to hide part of a scene, a new full-screen seek bar, a simpler two-level editor menu, and exported clips can now be edited and exported again.",
-  "min_version": "3.2.7",
-  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.7-arm32.apk"
+  "latest_version": "3.2.8",
+  "apk_url": "https://clipscart.app/downloads/clipcart-3.2.8.apk",
+  "update_notes": "Blur boxes stay under the text, blur over the full clip in one touch, and a Play button after export.",
+  "min_version": "3.2.8",
+  "apk_url_arm32": "https://clipscart.app/downloads/clipcart-3.2.8-arm32.apk"
 }
